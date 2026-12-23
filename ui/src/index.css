@@ -1,0 +1,132 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --gx-bg: #060910;
+  --gx-surface: #0d131f;
+  --gx-surface-elevated: #121b2c;
+  --gx-border: rgba(148, 163, 184, 0.14);
+  --gx-accent: #2dd4bf;
+  --gx-accent2: #5eead4;
+  --gx-accent-soft: rgba(45, 212, 191, 0.12);
+  --gx-font-display: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --gx-font-body: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --gx-font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+@layer base {
+  html, body, #root {
+    background-color: var(--gx-bg);
+    font-family: var(--gx-font-body);
+    color: #eef4fc;
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    overscroll-behavior: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  h1, h2, h3, .font-display {
+    font-family: var(--gx-font-display);
+    text-wrap: balance;
+  }
+
+  code, pre, .font-mono {
+    font-family: var(--gx-font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+.gx-scroll {
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-y: contain;
+  scroll-behavior: smooth;
+  touch-action: pan-y;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Spring-eased motion & smooth console micro-interactions */
+@keyframes shimmerSlide {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(100%); }
+}
+
+.gx-shimmer {
+  position: relative;
+  overflow: hidden;
+}
+
+.gx-shimmer::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.06), transparent);
+  animation: shimmerSlide 1.8s infinite cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes slowZoom {
+  0% { transform: scale(1.0); }
+  50% { transform: scale(1.06); }
+  100% { transform: scale(1.0); }
+}
+
+.gx-hero-zoom {
+  animation: slowZoom 22s ease-in-out infinite;
+}
+
+@keyframes springInRight {
+  0% { transform: translateX(36px); opacity: 0; }
+  100% { transform: translateX(0); opacity: 1; }
+}
+
+@keyframes springInUp {
+  0% { transform: translateY(28px); opacity: 0; }
+  100% { transform: translateY(0); opacity: 1; }
+}
+
+@keyframes tabFadeIn {
+  0% { transform: translateY(8px); opacity: 0; }
+  100% { transform: translateY(0); opacity: 1; }
+}
+
+.gx-drawer-enter {
+  animation: springInRight 260ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.gx-sheet-enter {
+  animation: springInUp 260ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.gx-tab-enter {
+  animation: tabFadeIn 220ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gx-hero-zoom,
+  .gx-shimmer::after,
+  .gx-drawer-enter,
+  .gx-sheet-enter,
+  .gx-tab-enter {
+    animation: none !important;
+  }
+}
+
+/* Refined dark scrollbars */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.22);
+  border-radius: 999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(148, 163, 184, 0.38);
+}

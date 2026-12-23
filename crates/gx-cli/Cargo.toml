@@ -1,0 +1,20 @@
+[package]
+name = "gx-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "gx"
+path = "src/main.rs"
+
+[dependencies]
+gx-core = { path = "../gx-core" }
+gx-gateway = { path = "../gx-gateway" }
+tokio.workspace = true
+serde_json.workspace = true
+
+[features]
+default = []
+nod-engine = ["gx-core/nod-engine"]

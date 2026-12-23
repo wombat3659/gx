@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# Packages a clean, zero-secret source snapshot of gx v0.9.5 for Google Drive handoff
+# (excludes target/, dist/, .git/objects bloat, keystores, and temporary files).
+set -euo pipefail
+
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+OUT_ZIP="${1:-$ROOT_DIR/dist/v0.9.5/gx-v0.9.5-src.zip}"
+mkdir -p "$(dirname "$OUT_ZIP")"
+
+cd "$ROOT_DIR"
+python3 scripts/audit_secrets.py .
+
+rm -f "$OUT_ZIP"
+git archive --format=zip --prefix=gx-v0.9.5/ HEAD -o "$OUT_ZIP"
+echo "[handoff] Packaged clean source archive: $OUT_ZIP ($(du -h "$OUT_ZIP" | cut -f1))"

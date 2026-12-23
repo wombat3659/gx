@@ -1,0 +1,55 @@
+name: gx v0.9.5 — 5-Target Build Matrix
+
+on:
+  push:
+    branches: [main]
+    tags: ["v0.9.5*"]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  audit-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Secret & personal path audit
+        run: python3 scripts/audit_secrets.py .
+      - name: Contract tests (Python)
+        run: python3 -m unittest discover -s tests -v
+      - name: Cargo workspace tests (nod-engine enabled)
+        run: cargo test --workspace
+      - name: Build Linux x86_64 binary
+        run: cargo build --release --target x86_64-unknown-linux-gnu --bin gx
+
+  build-windows:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-gnu
+      - name: Install Zig & cargo-zigbuild
+        run: |
+          pip3 install ziglang
+          cargo install cargo-zigbuild --locked
+      - name: Build Windows gx.exe (static nod-engine)
+        run: cargo zigbuild --release --target x86_64-pc-windows-gnu --bin gx
+
+  build-android-and-termux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+      - uses: android-actions/setup-android@v3
+      - name: Install cargo-ndk
+        run: cargo install cargo-ndk --locked
+      - name: Build Android ARM64 binary (static nod-engine)
+        run: cargo ndk -t arm64-v8a --platform 28 build --release --bin gx
+      - name: Build GxMesh (phone) & GxQuest (quest) APKs
+        if: hashFiles('android/gradlew') != ''
+        run: |
+          cd android
+          ./gradlew assemblePhoneRelease assembleQuestRelease

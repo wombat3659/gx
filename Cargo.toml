@@ -1,0 +1,52 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/gx-core",
+    "crates/gx-gateway",
+    "crates/gx-cli",
+    "crates/gx-android-jni",
+]
+
+[workspace.package]
+version = "0.9.5"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/wombat3659/gx"
+
+[workspace.dependencies]
+jni = "0.21"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "1"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "fs", "time", "net", "process"] }
+chrono = { version = "0.4", features = ["serde"] }
+blake3 = "1.8"
+uuid = { version = "1", features = ["v4", "serde"] }
+walkdir = "2"
+tar = "0.4"
+zstd = { version = "0.14", default-features = false }
+futures-util = "0.3"
+axum = { version = "0.8", features = ["ws", "json"] }
+tower-http = { version = "0.6", features = ["cors"] }
+# Pure-Rust TLS using ring + webpki-roots (matches v0.9.4 cross-compile safety across Linux/Windows/Android).
+reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "json", "form", "stream", "http2"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+webpki-roots = "1.0"
+# Bundled C SQLite3 compiled statically across Linux, Windows (zigbuild), and Android NDK.
+rusqlite = { version = "0.44", default-features = false, features = ["bundled"] }
+# Pure-Rust 7z inspector/extractor/compressor with AES-256 header encryption for Tiered Encryption.
+sevenz-rust2 = { version = "0.29", default-features = false, features = ["aes256", "bzip2", "compress", "util"] }
+# Verified in Step A0: explicit `-static` codec features link statically with zero runtime .so/.dll deps.
+nod = { version = "2.0.0-alpha.9", default-features = false, features = [
+    "compress-zstd-static",
+    "compress-bzip2-static",
+    "compress-lzma-static",
+    "compress-zlib-static",
+    "threading",
+] }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = "symbols"
