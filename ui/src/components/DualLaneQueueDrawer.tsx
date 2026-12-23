@@ -8,6 +8,7 @@ interface DualLaneQueueDrawerProps {
   jobs: QueueJob[];
   onClose: () => void;
   onCancelJob: (jobId: string) => void;
+  onDeleteJob?: (jobId: string) => void;
   onInstallApk?: (absPath: string) => void;
   onClearCompleted: () => void;
 }
@@ -17,6 +18,7 @@ export function DualLaneQueueDrawer({
   jobs,
   onClose,
   onCancelJob,
+  onDeleteJob,
   onInstallApk,
   onClearCompleted,
 }: DualLaneQueueDrawerProps) {
@@ -118,7 +120,7 @@ export function DualLaneQueueDrawer({
                 <Package className="h-3 w-3" /> Install APK
               </button>
             )}
-            {active && (
+            {active ? (
               <button
                 type="button"
                 onClick={() => onCancelJob(job.id)}
@@ -126,7 +128,16 @@ export function DualLaneQueueDrawer({
               >
                 <Trash2 className="h-3 w-3" /> Cancel
               </button>
-            )}
+            ) : onDeleteJob ? (
+              <button
+                type="button"
+                onClick={() => onDeleteJob(job.id)}
+                aria-label={`Delete ${job.title}`}
+                className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-white/5 px-2.5 py-1 font-sans text-[11px] font-semibold text-slate-300 hover:border-rose-400/45 hover:bg-rose-500/15 hover:text-rose-200"
+              >
+                <Trash2 className="h-3 w-3" /> Delete
+              </button>
+            ) : null}
           </div>
         </div>
       </div>

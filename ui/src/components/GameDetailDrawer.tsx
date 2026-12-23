@@ -138,6 +138,22 @@ export function GameDetailDrawer({
       (portForOs && (portForOs.canDownload || portForOs.localApkPath)) ||
       game.hasGameFile
   );
+  const saveBadgeCount = Math.max(
+    liveSnapshots.length,
+    game.snapshotCount ?? 0,
+    scanReport?.saves_and_configs.length ?? 0
+  );
+  const neededBytes = Math.max(
+    game.driveGameSizeBytes ?? 0,
+    game.sizeBytes ?? 0,
+    portForOs?.sizeBytes ?? 0
+  );
+  const hasEnoughSpace = availableDiskBytes <= 0 || neededBytes <= 0 || availableDiskBytes >= neededBytes + PREFLIGHT_BUFFER_BYTES;
+  const requiresProdKeys =
+    game.console.toLowerCase().includes('switch') ||
+    game.id.toLowerCase().includes('las') ||
+    game.id.toLowerCase().includes('links-awakening') ||
+    game.ports.some((p) => p.portId.toLowerCase().includes('las-recomp'));
 
   async function loadLiveSnapshots() {
     const snaps = await fetchSaveSnapshots(game.id);
@@ -292,8 +308,13 @@ export function GameDetailDrawer({
     const res = await cleanupPostSetupRedundancies(game.id, targetOs, portForOs?.portId);
     setScanBusy(false);
     if (res?.ok && res.cleanup) {
+      const removedCount =
+        res.cleanup.removed_files?.length ??
+        (res.cleanup.removed_installer_apk?.length ?? 0) +
+          (res.cleanup.removed_raw_rom_copies?.length ?? 0);
+      const protectedCount = res.cleanup.protected_assets?.length ?? 0;
       setScanStatusMsg(
-        `Removed ${res.cleanup.removed_files.length} extra ROM copy(s), freed ${formatBytes(res.cleanup.freed_bytes)} (kept ${res.cleanup.protected_assets.length} extracted asset(s)).`
+        `Removed ${removedCount} extra file(s), freed ${formatBytes(res.cleanup.freed_bytes)}${protectedCount > 0 ? ` (kept ${protectedCount} extracted asset(s))` : ''}.`
       );
       onToast(`Freed ${formatBytes(res.cleanup.freed_bytes)} safely`);
       await runOnDeviceScan();
@@ -450,7 +471,7 @@ export function GameDetailDrawer({
             [
               { id: 'overview', label: 'Overview' },
               { id: 'convert', label: 'Convert to ISO' },
-              { id: 'saves', label: `Saves & .o2r (${liveSnapshots.length})`, alert: Boolean(game.saveConflict?.active) },
+              { id: 'saves', label: `Saves & .o2r (${saveBadgeCount})`, alert: Boolean(game.saveConflict?.active) },
               { id: 'mods', label: `Mods (${game.mods.length})` },
             ] as const
           ).map((t) => (
@@ -609,6 +630,39 @@ export function GameDetailDrawer({
                   <div className="text-xs text-sky-100/90 leading-relaxed">
                     <strong>Stored in Vault ({game.console}):</strong> No {targetOs} native port linked yet — your game stays archived safely for emulator or future port support.
                   </div>
+                </div>
+              )}
+
+              {/* #7 Available vs. Needed Space Card */}
+              {(neededBytes > 0 || availableDiskBytes > 0) && (
+                <div
+                  className={`rounded-2xl border p-3.5 flex flex-wrap items-center justify-between gap-2 text-xs ${
+                    hasEnoughSpace
+                      ? 'border-emerald-400/25 bg-emerald-500/[0.06]'
+                      : 'border-rose-400/40 bg-rose-500/[0.08]'
+                  }`}
+                >
+                  <div className="flex items-center gap-2 text-slate-200">
+                    <HardDrive className={`h-4 w-4 shrink-0 ${hasEnoughSpace ? 'text-emerald-300' : 'text-rose-300'}`} />
+                    <span>
+                      <strong>Storage:</strong>{' '}
+                      {neededBytes > 0 ? `Needs ~${formatBytes(neededBytes)}` : 'Size unknown'}
+                      {availableDiskBytes > 0 ? ` · ${formatBytes(availableDiskBytes)} free` : ''}
+                    </span>
+                  </div>
+                  <span className={`font-semibold ${hasEnoughSpace ? 'text-emerald-300' : 'text-rose-300'}`}>
+                    {hasEnoughSpace ? 'Enough space' : 'Low space'}
+                  </span>
+                </div>
+              )}
+
+              {/* #8 Switch prod.keys requirement prompt */}
+              {requiresProdKeys && (
+                <div className="rounded-2xl border border-amber-400/35 bg-amber-500/[0.08] p-3.5 flex items-start gap-2.5 text-xs text-amber-100/90">
+                  <Lock className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" />
+                  <p className="leading-relaxed">
+                    <strong>Requires <code>prod.keys</code>:</strong> Dump <code>prod.keys</code> from your own Switch console and place it in your vault or port folder before running this title. Keys are never bundled with gx.
+                  </p>
                 </div>
               )}
 

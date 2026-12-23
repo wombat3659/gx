@@ -229,6 +229,7 @@ pub fn build_router(state: GatewayState) -> Router {
         .route("/api/convert/rvz", post(api_convert_rvz))
         .route("/api/jobs", get(api_jobs_list))
         .route("/api/jobs/{job_id}/cancel", post(api_jobs_cancel))
+        .route("/api/jobs/{job_id}/delete", post(api_jobs_delete))
         // Vault Layout, Export (VACUUM INTO), Dedup, Quarantine, Verify, Real Unlock/index.7z, Re-Index, Staging Cleanup
         .route("/api/vault/layout/plan", get(api_vault_layout_plan))
         .route("/api/vault/format", post(api_vault_format))
@@ -962,9 +963,12 @@ async fn api_games(
             let canon = canonical_game_id(&dp.game_id);
             let meta = lookup_game_meta(&canon);
             let disc_id = meta.and_then(|m| m.disc_id.map(String::from));
-            let os_str = dp.target_os.as_str().to_string();
+            let effective_dp_os = gdrive::parse_legacy_port_filename(&dp.filename)
+                .map(|(_, parsed_os)| parsed_os)
+                .unwrap_or(dp.target_os);
+            let os_str = effective_dp_os.as_str().to_string();
             let (local_downloaded, local_apk_path, local_port_dir, local_size_bytes) =
-                inspect_local_port_files(&state.vault_root, dp.target_os, &canon, &dp.port_id);
+                inspect_local_port_files(&state.vault_root, effective_dp_os, &canon, &dp.port_id);
             let vr_mode = dp.vr_mode.unwrap_or(if is_vr_port {
                 VrMode::QuestVr
             } else {
@@ -2589,6 +2593,22 @@ async fn api_jobs_cancel(
         job_id,
         signalled,
     })
+}
+
+async fn api_jobs_delete(
+    State(state): State<GatewayState>,
+    AxPath(job_id): AxPath<String>,
+) -> Json<Value> {
+    let removed = state.queue.remove_job(&job_id).await;
+    if removed {
+        let q_state_path = state.data_dir.join("queue_state.json");
+        let _ = state.queue.snapshot_state().await.save_atomic(&q_state_path);
+    }
+    Json(json!({
+        "ok": removed,
+        "job_id": job_id,
+        "removed": removed,
+    }))
 }
 
 async fn api_vault_layout_plan(State(state): State<GatewayState>) -> Json<Value> {

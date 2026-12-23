@@ -93,7 +93,7 @@ public class MainActivity extends Activity {
         card.setBackground(cardBg);
 
         TextView title = new TextView(this);
-        title.setText("gx v0.9.5");
+        title.setText("gx v0.9.6");
         title.setTextSize(24f);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         title.setTextColor(Color.parseColor("#2dd4bf"));
@@ -256,10 +256,12 @@ public class MainActivity extends Activity {
         });
 
         webView = new WebView(this);
+        // Hardware compositing & stable dark background prevent Android WebView black-screen flickering
+        webView.setLayerType(View.LAYER_TYPE_HARDWARE, null);
         webView.setBackgroundColor(Color.parseColor("#060910"));
         webView.setVerticalScrollBarEnabled(true);
         webView.setHorizontalScrollBarEnabled(false);
-        webView.setOverScrollMode(View.OVER_SCROLL_IF_CONTENT_SCROLLS);
+        webView.setOverScrollMode(View.OVER_SCROLL_NEVER);
         WebSettings settings = webView.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
@@ -647,7 +649,7 @@ public class MainActivity extends Activity {
     public final class GxJsBridge {
         @JavascriptInterface
         public String getVersionName() {
-            return "0.9.5";
+            return "0.9.6";
         }
 
         @JavascriptInterface
@@ -799,7 +801,7 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public void notifyJobsIdle() {
-            runOnUiThread(() -> startDaemonAction(GxDaemonService.ACTION_START_DAEMON));
+            runOnUiThread(() -> startDaemonAction(GxDaemonService.ACTION_ALL_IDLE));
         }
 
         @JavascriptInterface

@@ -622,7 +622,7 @@ pub fn match_game_id_from_text(text: &str) -> Option<String> {
         (&["jak 3", "jak-3", "jak3"], "jak-3"),
         (&["jak ii", "jak-ii", "jak 2", "jak-2", "jak2"], "jak-2"),
         (&["jak and daxter", "jak-and-daxter", "jak 1", "jak-1", "jak1", "precursor legacy"], "jak-1"),
-        (&["mario sunshine", "mareshine"], "mario-sunshine"),
+        (&["mario sunshine"], "mario-sunshine"),
         (&["mario 64", "sm64"], "mario-64"),
         (&["mario kart 64", "mk64", "spaghettikart"], "mario-kart-64"),
         (&["star fox 64", "starfox 64", "lylat wars"], "star-fox-64"),

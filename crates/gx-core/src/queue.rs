@@ -240,6 +240,26 @@ impl DualLaneQueue {
         inner.records.get(job_id).map(|r| r.telemetry.clone())
     }
 
+    /// Remove a finished, failed, cancelled, or interrupted job from history.
+    /// Returns `false` if the job does not exist or is still running/queued.
+    pub async fn remove_job(&self, job_id: &str) -> bool {
+        let mut inner = self.inner.lock().await;
+        let can_remove = inner
+            .records
+            .get(job_id)
+            .map(|r| !matches!(r.telemetry.status, JobStatus::Queued | JobStatus::Running))
+            .unwrap_or(false);
+        if !can_remove {
+            return false;
+        }
+        if let Some(rec) = inner.records.remove(job_id) {
+            inner.active_keys.remove(&rec.coalescing_key);
+            inner.cancel_tokens.remove(job_id);
+            return true;
+        }
+        false
+    }
+
     /// List all known job telemetry snapshots sorted by job_id.
     pub async fn list_jobs(&self) -> Vec<JobTelemetry> {
         let inner = self.inner.lock().await;

@@ -996,14 +996,22 @@ pub fn delete_all_traces(
     let mut backed_up_assets = 0usize;
 
     if backup_saves_first {
-        if let Ok(rep) = backup_port_saves_and_assets_on_device(
-            vault,
+        let scan = crate::port_registry::scan_port_data_folders(
             game_id,
             port_id,
             os,
-            device_id,
             storage_root_override,
-        ) {
+        );
+        let has_local_data = !scan.saves_and_configs.is_empty() || !scan.assets.is_empty();
+        if has_local_data {
+            let rep = backup_port_saves_and_assets_on_device(
+                vault,
+                game_id,
+                port_id,
+                os,
+                device_id,
+                storage_root_override,
+            )?;
             backed_up_saves = rep.saves_backed_up;
             backed_up_assets = rep.assets_backed_up;
         }

@@ -44,6 +44,7 @@ import { formatBytes } from './utils/vaultEngine';
 import {
   activatePortProfile,
   cancelDaemonJob,
+  deleteDaemonJob,
   checkUpstreamPorts,
   cleanVaultStagingApi,
   clearGDriveOAuth,
@@ -935,16 +936,20 @@ export default function App() {
     });
   }
 
-  function handleStartVerifyVault(deepNod: boolean) {
+  async function handleStartVerifyVault(deepNod: boolean): Promise<string> {
     showToast('Checking vault file health...');
-    void triggerVaultVerify(deepNod).then(async (res) => {
-      if (res?.ok) {
-        await refreshGames(targetOs, showVrOnPhone);
-        showToast('Vault health check complete');
-      } else {
-        showToast('Health check could not complete');
-      }
-    });
+    const res = await triggerVaultVerify(deepNod);
+    if (res?.ok) {
+      await refreshGames(targetOs, showVrOnPhone);
+      const rep = res.report as { total_checked?: number; corrupted_count?: number; missing_count?: number } | undefined;
+      const msg = rep && typeof rep.total_checked === 'number'
+        ? `✓ Checked ${rep.total_checked} file(s) · ${rep.corrupted_count ?? 0} damaged · ${rep.missing_count ?? 0} missing`
+        : '✓ Vault health check complete.';
+      showToast('Vault health check complete');
+      return msg;
+    }
+    showToast('Health check could not complete');
+    return '✗ Health check could not complete.';
   }
 
   function handleQuarantineDuplicate(dupId: string) {
@@ -1113,7 +1118,7 @@ export default function App() {
         <div className="relative z-30 border-b border-white/[0.08] bg-[#04070d]/90 backdrop-blur-xl px-4 py-2 shrink-0">
           <div className="mx-auto flex max-w-[1380px] flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2 text-xs text-slate-400">
-              <span className="font-mono font-bold text-[var(--gx-accent)]">gx v0.9.5</span>
+              <span className="font-mono font-bold text-[var(--gx-accent)]">gx v0.9.6</span>
               <span aria-hidden="true">·</span>
               <span>On-Device Vault</span>
             </div>
@@ -1574,9 +1579,18 @@ export default function App() {
         jobs={jobs}
         onClose={() => setQueueOpen(false)}
         onCancelJob={handleCancelJob}
+        onDeleteJob={(jobId) => {
+          setJobs((prev) => prev.filter((j) => j.id !== jobId));
+          void deleteDaemonJob(jobId);
+          showToast('Removed activity item');
+        }}
         onInstallApk={handleInstallApk}
         onClearCompleted={() => {
+          const finished = jobs.filter((j) => j.status !== 'running' && j.status !== 'queued');
           setJobs((prev) => prev.filter((j) => j.status === 'running' || j.status === 'queued'));
+          for (const j of finished) {
+            void deleteDaemonJob(j.id);
+          }
           showToast('Cleared finished tasks');
         }}
       />

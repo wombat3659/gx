@@ -200,9 +200,13 @@ pub fn status_for(state: &GDriveOAuthState) -> GDriveStatusResponse {
     } else {
         state.scope.clone()
     };
-    let has_write_scope = effective_scope.contains("auth/drive")
-        && !effective_scope.ends_with("drive.readonly")
-        && !effective_scope.contains("drive.metadata.readonly");
+    let scope_tokens: Vec<&str> = effective_scope.split_whitespace().collect();
+    let has_full_drive = scope_tokens
+        .iter()
+        .any(|s| *s == "https://www.googleapis.com/auth/drive" || *s == "https://www.googleapis.com/auth/drive.file");
+    let has_write_scope = has_full_drive
+        || (effective_scope.contains("auth/drive")
+            && !scope_tokens.iter().any(|s| s.ends_with("drive.readonly") || s.ends_with("drive.metadata.readonly")));
     GDriveStatusResponse {
         ok: true,
         configured,

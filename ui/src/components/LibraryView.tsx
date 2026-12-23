@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowRight,
@@ -6,7 +6,9 @@ import {
   Cpu,
   Download,
   FolderArchive,
+  Grid2x2,
   HardDrive,
+  List,
   Play,
   Plus,
   RefreshCw,
@@ -96,6 +98,33 @@ export function LibraryView({
   const [consoleFilter, setConsoleFilter] = useState<string>('ALL');
   const [search, setSearch] = useState('');
   const [sortBy, setSortBy] = useState<'ready_first' | 'name' | 'size'>('ready_first');
+  const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
+  const [cardScale, setCardScale] = useState<number>(1);
+  const pinchStartDistRef = useRef<number | null>(null);
+  const pinchStartScaleRef = useRef<number>(1);
+
+  function handlePinchStart(e: React.TouchEvent<HTMLDivElement>) {
+    if (e.touches.length === 2) {
+      const dx = e.touches[0].clientX - e.touches[1].clientX;
+      const dy = e.touches[0].clientY - e.touches[1].clientY;
+      pinchStartDistRef.current = Math.hypot(dx, dy);
+      pinchStartScaleRef.current = cardScale;
+    }
+  }
+
+  function handlePinchMove(e: React.TouchEvent<HTMLDivElement>) {
+    if (e.touches.length === 2 && pinchStartDistRef.current) {
+      const dx = e.touches[0].clientX - e.touches[1].clientX;
+      const dy = e.touches[0].clientY - e.touches[1].clientY;
+      const dist = Math.hypot(dx, dy);
+      const next = Math.max(0.75, Math.min(1.5, pinchStartScaleRef.current * (dist / pinchStartDistRef.current)));
+      setCardScale(Number(next.toFixed(2)));
+    }
+  }
+
+  function handlePinchEnd() {
+    pinchStartDistRef.current = null;
+  }
   const [showAddSrc, setShowAddSrc] = useState(false);
   const [newSrcLabel, setNewSrcLabel] = useState('');
   const [newSrcPath, setNewSrcPath] = useState('');
@@ -471,17 +500,67 @@ export function LibraryView({
                     <option value="size">Sort: Largest</option>
                   </select>
                 )}
+
+                <div className="inline-flex items-center gap-1 rounded-xl border border-white/10 bg-[#070b13] p-1" role="group" aria-label="View layout">
+                  <button
+                    type="button"
+                    aria-label="Grid view"
+                    aria-pressed={viewMode === 'grid'}
+                    onClick={() => setViewMode('grid')}
+                    className={`inline-flex h-7 w-7 items-center justify-center rounded-lg transition-colors ${
+                      viewMode === 'grid'
+                        ? 'bg-[var(--gx-accent-soft)] text-[var(--gx-accent)]'
+                        : 'text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    <Grid2x2 className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="List view"
+                    aria-pressed={viewMode === 'list'}
+                    onClick={() => setViewMode('list')}
+                    className={`inline-flex h-7 w-7 items-center justify-center rounded-lg transition-colors ${
+                      viewMode === 'list'
+                        ? 'bg-[var(--gx-accent-soft)] text-[var(--gx-accent)]'
+                        : 'text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    <List className="h-3.5 w-3.5" />
+                  </button>
+                  {cardScale !== 1 && (
+                    <button
+                      type="button"
+                      onClick={() => setCardScale(1)}
+                      className="rounded-lg px-2 py-1 font-mono text-[10.5px] text-slate-300 hover:text-white"
+                    >
+                      {Math.round(cardScale * 100)}%
+                    </button>
+                  )}
+                </div>
               </>
             )}
           </div>
         </div>
       </div>
 
-      {/* GAMES GRID — Strictly 1 column on narrow portrait phones so zero text or buttons clip */}
+      {/* GAMES GRID / LIST — supports pinch-to-zoom card sizing */}
       {vaultFolder === 'games' && (
         <div
+          onTouchStart={handlePinchStart}
+          onTouchMove={handlePinchMove}
+          onTouchEnd={handlePinchEnd}
+          style={
+            viewMode === 'grid' && !isPhone
+              ? {
+                  gridTemplateColumns: `repeat(auto-fill, minmax(${Math.round(280 * cardScale)}px, 1fr))`,
+                }
+              : undefined
+          }
           className={`grid gap-4 ${
-            isPhone
+            viewMode === 'list'
+              ? 'grid-cols-1'
+              : isPhone
               ? 'grid-cols-1'
               : isQuest
               ? 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5'
@@ -759,7 +838,7 @@ export function LibraryView({
                     <p className="mt-0.5 text-xs text-slate-400">
                       {game.title}
                       {port.sizeBytes > 0 ? ` · ${formatBytes(port.sizeBytes)}` : ''}
-                      {port.latestVersion && port.latestVersion !== 'v0.9.5' ? ` · ${port.latestVersion}` : ''}
+                      {port.latestVersion && port.latestVersion !== 'v0.9.6' ? ` · ${port.latestVersion}` : ''}
                     </p>
                   </div>
                   <div className="flex items-center gap-2">
@@ -879,7 +958,7 @@ export function LibraryView({
           <Cpu className="h-3.5 w-3.5" />
           System firmware &amp; keys stay safely hidden from your game list.
         </span>
-        <span className="font-mono tabular-nums">gx v0.9.5</span>
+        <span className="font-mono tabular-nums">gx v0.9.6</span>
       </div>
     </div>
   );

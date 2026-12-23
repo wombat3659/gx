@@ -82,7 +82,7 @@ export function PeersAndNodesView({
             disk_free_bytes?: number;
           };
           setExecOut(
-            `[local daemon · gx v${info.version ?? '0.9.5'}]\n` +
+            `[local engine · gx v${info.version ?? '0.9.6'}]\n` +
               `device=${info.device_name ?? 'local'} os=${info.host_os ?? 'unknown'}\n` +
               `vault=${info.vault_root ?? 'n/a'}\n` +
               `free_bytes=${info.disk_free_bytes ?? 0}`
@@ -105,13 +105,13 @@ export function PeersAndNodesView({
       {/* Virtual LAN Card (Tailscale-Free VR 10.77.0.0/16) */}
       <div className="rounded-2xl border border-white/10 bg-[#0c121e]/85 p-5 backdrop-blur-xl flex flex-col gap-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h2 className="font-display text-lg font-bold text-white flex items-center gap-2">
-              <Globe className="h-5 w-5 text-[var(--gx-accent)]" />
-              Virtual LAN — Split-Tunnel Encrypted QUIC Mesh (<code>10.77.0.0/16</code>)
+          <div className="min-w-0 flex-1">
+            <h2 className="font-display text-base sm:text-lg font-bold text-white flex flex-wrap items-center gap-2 break-words">
+              <Globe className="h-5 w-5 shrink-0 text-[var(--gx-accent)]" />
+              <span>Private Device Network</span>
             </h2>
-            <p className="mt-0.5 text-xs text-slate-400">
-              Tailscale-free Virtual Desktop &amp; Wireless ADB subnet (MTU 1280). Never touches your default internet route.
+            <p className="mt-0.5 text-xs text-slate-400 break-words">
+              Connects your phone, Quest 3S, and PC privately for file transfers and wireless setup without affecting normal internet.
             </p>
           </div>
 
@@ -124,7 +124,7 @@ export function PeersAndNodesView({
                 : 'bg-[var(--gx-accent)] text-slate-950 hover:opacity-90'
             }`}
           >
-            {virtualLanEnabled ? 'Disable Virtual LAN' : 'Enable Virtual LAN'}
+            {virtualLanEnabled ? 'Turn Off Network' : 'Turn On Network'}
           </button>
         </div>
 
@@ -148,9 +148,9 @@ export function PeersAndNodesView({
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
         <div className="lg:col-span-7 rounded-2xl border border-white/10 bg-[#0c121e]/85 p-5 backdrop-blur-xl flex flex-col gap-4">
           <div className="flex items-center justify-between">
-            <h3 className="font-display text-base font-bold text-white flex items-center gap-2">
-              <Radio className="h-4 w-4 text-[var(--gx-accent)]" />
-              Devices &amp; Peers (<code>EndpointId</code> / <code>gx1:</code> Tickets)
+            <h3 className="font-display text-base font-bold text-white flex flex-wrap items-center gap-2 min-w-0 break-words">
+              <Radio className="h-4 w-4 shrink-0 text-[var(--gx-accent)]" />
+              <span>Paired Devices</span>
             </h3>
             <span className="font-mono text-xs text-slate-400">{peers.length} paired</span>
           </div>
@@ -272,7 +272,7 @@ export function PeersAndNodesView({
               <Plus className="h-4 w-4 text-[var(--gx-accent)]" /> Pair New Device
             </h3>
             <p className="text-xs text-slate-400">
-              Paste a peer’s <code>EndpointId</code> or live <code>gx1:</code> ticket to add it to your allowlist and Virtual LAN.
+              Paste another device’s pairing code to link it to your private network.
             </p>
             <input
               type="text"
@@ -294,14 +294,15 @@ export function PeersAndNodesView({
               type="submit"
               className="rounded-xl bg-[var(--gx-accent)] px-4 py-2.5 text-xs font-semibold text-slate-950 hover:opacity-90"
             >
-              Save Device to Mesh
+              Add Device
             </button>
           </form>
 
           {/* Quick Exec (mesh.exec) */}
           <div className="rounded-2xl border border-white/10 bg-[#0c121e]/85 p-5 backdrop-blur-xl flex flex-col gap-3">
-            <h3 className="font-display text-base font-bold text-white flex items-center gap-2">
-              <Terminal className="h-4 w-4 text-[var(--gx-accent)]" /> Quick Exec (<code>mesh.exec</code>)
+            <h3 className="font-display text-base font-bold text-white flex flex-wrap items-center gap-2 min-w-0 break-words">
+              <Terminal className="h-4 w-4 shrink-0 text-[var(--gx-accent)]" />
+              <span>Quick Command</span>
             </h3>
             <div className="flex flex-wrap items-center gap-2">
               <select
@@ -356,8 +357,9 @@ export function PeersAndNodesView({
 
           {/* Spatial HUD Layout Control */}
           <div className="rounded-2xl border border-white/10 bg-[#0c121e]/85 p-5 backdrop-blur-xl flex flex-col gap-3">
-            <h3 className="font-display text-sm font-bold text-white flex items-center gap-2">
-              <Server className="h-4 w-4 text-[var(--gx-accent)]" /> Spatial HUD Layout (<code>/hud</code>)
+            <h3 className="font-display text-sm font-bold text-white flex flex-wrap items-center gap-2 min-w-0 break-words">
+              <Server className="h-4 w-4 shrink-0 text-[var(--gx-accent)]" />
+              <span>Screen Layout</span>
             </h3>
             <div className="grid grid-cols-3 gap-2">
               {(

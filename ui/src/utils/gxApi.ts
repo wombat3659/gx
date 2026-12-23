@@ -286,6 +286,7 @@ export async function fetchVaultDuplicates(): Promise<DuplicatePair[] | null> {
     game_id?: string | null;
     canonical_rel_path?: string;
     duplicate_rel_path?: string;
+    other_rel_path?: string;
     rel_a?: string;
     rel_b?: string;
     size_bytes?: number;
@@ -297,7 +298,7 @@ export async function fetchVaultDuplicates(): Promise<DuplicatePair[] | null> {
   if (!data?.ok || !Array.isArray(data.duplicates)) return null;
   return data.duplicates.map((d, i) => {
     const pA = d.canonical_rel_path || d.rel_a || '';
-    const pB = d.duplicate_rel_path || d.rel_b || '';
+    const pB = d.duplicate_rel_path || d.other_rel_path || d.rel_b || '';
     return {
       id: `dup-${i}-${pB}`,
       kind: d.kind === 'format_variant' ? 'format_variant' : 'exact_duplicate',
@@ -333,7 +334,8 @@ export async function fetchVaultQuarantine(): Promise<QuarantineItem[] | null> {
   interface RawQuar {
     id: string;
     original_rel_path: string;
-    quarantine_rel_path: string;
+    quarantine_rel_path?: string;
+    quarantined_rel_path?: string;
     size_bytes: number;
     blake3_hash?: string | null;
     quarantined_at: string;
@@ -344,7 +346,7 @@ export async function fetchVaultQuarantine(): Promise<QuarantineItem[] | null> {
   return data.items.map((q) => ({
     id: q.id,
     originalRelPath: q.original_rel_path,
-    quarantinePath: q.quarantine_rel_path,
+    quarantinePath: q.quarantine_rel_path || q.quarantined_rel_path || '',
     sizeBytes: q.size_bytes,
     blake3Hash: q.blake3_hash || '',
     quarantinedAt: q.quarantined_at,
@@ -679,9 +681,11 @@ export interface CleanupRedundanciesResult {
   ok: boolean;
   error?: string;
   cleanup?: {
-    removed_files: string[];
+    removed_files?: string[];
+    removed_installer_apk?: string[];
+    removed_raw_rom_copies?: string[];
     freed_bytes: number;
-    protected_assets: string[];
+    protected_assets?: string[];
   };
 }
 
@@ -767,6 +771,13 @@ export async function startDaemonRvzConvert(
 export async function cancelDaemonJob(jobId: string) {
   return apiJson<{ ok: boolean; signalled?: boolean }>(
     `/api/jobs/${encodeURIComponent(jobId)}/cancel`,
+    { method: 'POST' }
+  );
+}
+
+export async function deleteDaemonJob(jobId: string) {
+  return apiJson<{ ok: boolean; removed?: boolean }>(
+    `/api/jobs/${encodeURIComponent(jobId)}/delete`,
     { method: 'POST' }
   );
 }

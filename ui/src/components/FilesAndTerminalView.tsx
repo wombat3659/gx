@@ -31,7 +31,7 @@ interface FilesAndTerminalViewProps {
   onInstallApk: (absPath: string, sizeBytes: number) => void;
   onOpenSettings: () => void;
   onOpenActivity: () => void;
-  onTriggerVerify: () => void;
+  onTriggerVerify: () => Promise<string | void>;
   onToast: (msg: string) => void;
 }
 
@@ -63,7 +63,7 @@ export function FilesAndTerminalView({
 
   const [termInput, setTermInput] = useState('');
   const [termLines, setTermLines] = useState<string[]>([
-    `gx v0.9.5 connected to ${activeTerminalNode}`,
+    `gx v0.9.6 connected to ${activeTerminalNode}`,
     'Type "help", "status", "verify", or "clear".',
   ]);
 
@@ -188,7 +188,15 @@ export function FilesAndTerminalView({
       next.push(`Library entries: ${games.length} (${games.filter((g) => g.hasGameFile).length} with local game files)`);
     } else if (cmd === 'verify' || cmd.startsWith('gx vault verify')) {
       next.push('Started vault health check...');
-      onTriggerVerify();
+      setTermLines(next);
+      setTermInput('');
+      void onTriggerVerify().then((summary) => {
+        setTermLines((prev) => [
+          ...prev,
+          summary || '✓ Vault health check complete.',
+        ]);
+      });
+      return;
     } else {
       next.push(`Unknown command "${cmd}". Type "help" for available commands.`);
     }
@@ -459,6 +467,9 @@ export function FilesAndTerminalView({
       {subMode === 'terminal' && (
         <div className="rounded-2xl border border-white/10 bg-[#05080f] p-4 flex flex-col gap-3">
           <div className="h-64 overflow-y-auto rounded-xl border border-white/[0.07] bg-black/55 p-4 font-mono text-xs text-slate-200 flex flex-col gap-1.5">
+            <div className="mb-1 text-[10.5px] text-slate-500">
+              Basic command console — full Termux-style PTY terminal (xterm.js) is planned for a future update.
+            </div>
             {termLines.map((ln, i) => (
               <div key={i} className={ln.startsWith('$') ? 'text-[var(--gx-accent2)]' : 'text-slate-300'}>
                 {ln}
