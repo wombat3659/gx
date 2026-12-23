@@ -1,9 +1,9 @@
-name: gx v0.9.5 — 5-Target Build Matrix
+name: gx v0.9.6 — 5-Target Build Matrix
 
 on:
   push:
     branches: [main]
-    tags: ["v0.9.5*"]
+    tags: ["v0.9.6*"]
   pull_request:
   workflow_dispatch:
 
@@ -19,6 +19,8 @@ jobs:
         run: python3 -m unittest discover -s tests -v
       - name: Cargo workspace tests (nod-engine enabled)
         run: cargo test --workspace
+      - name: Build & embed web UI
+        run: cd ui && (test -f package-lock.json && npm ci || npm install) && npm run build && cp dist/index.html ../crates/gx-gateway/assets/index.html
       - name: Build Linux x86_64 binary
         run: cargo build --release --target x86_64-unknown-linux-gnu --bin gx
 
@@ -33,6 +35,8 @@ jobs:
         run: |
           pip3 install ziglang
           cargo install cargo-zigbuild --locked
+      - name: Build & embed web UI
+        run: cd ui && (test -f package-lock.json && npm ci || npm install) && npm run build && cp dist/index.html ../crates/gx-gateway/assets/index.html
       - name: Build Windows gx.exe (static nod-engine)
         run: cargo zigbuild --release --target x86_64-pc-windows-gnu --bin gx
 
@@ -46,14 +50,16 @@ jobs:
       - uses: android-actions/setup-android@v4
       - name: Install cargo-ndk
         run: cargo install cargo-ndk --locked
+      - name: Build & embed web UI
+        run: cd ui && (test -f package-lock.json && npm ci || npm install) && npm run build && cp dist/index.html ../crates/gx-gateway/assets/index.html
       - name: Build Android ARM64 binary (static nod-engine)
         run: cargo ndk -t arm64-v8a --platform 28 build --release --bin gx
       - name: Build GxMesh (phone) & GxQuest (quest) APKs
         run: |
           sdkmanager "build-tools;35.0.0" "platforms;android-35"
           cargo ndk -t arm64-v8a --platform 28 build --release -p gx-android-jni --lib
-          bash scripts/build_android_apks.sh target/aarch64-linux-android/release/libgxmesh.so dist/v0.9.5
+          bash scripts/build_android_apks.sh target/aarch64-linux-android/release/libgxmesh.so dist/v0.9.6
       - uses: actions/upload-artifact@v4
         with:
           name: gx-android-apks
-          path: dist/v0.9.5/*.apk
+          path: dist/v0.9.6/*.apk
