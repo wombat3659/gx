@@ -997,6 +997,7 @@ pub fn delete_all_traces(
 
     if backup_saves_first {
         let scan = crate::port_registry::scan_port_data_folders(
+            vault,
             game_id,
             port_id,
             os,
