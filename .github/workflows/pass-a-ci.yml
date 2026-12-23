@@ -49,7 +49,11 @@ jobs:
       - name: Build Android ARM64 binary (static nod-engine)
         run: cargo ndk -t arm64-v8a --platform 28 build --release --bin gx
       - name: Build GxMesh (phone) & GxQuest (quest) APKs
-        if: hashFiles('android/gradlew') != ''
         run: |
-          cd android
-          ./gradlew assemblePhoneRelease assembleQuestRelease
+          sdkmanager "build-tools;35.0.0" "platforms;android-35"
+          cargo ndk -t arm64-v8a --platform 28 build --release -p gx-android-jni --lib
+          bash scripts/build_android_apks.sh target/aarch64-linux-android/release/libgxmesh.so dist/v0.9.5
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gx-android-apks
+          path: dist/v0.9.5/*.apk
