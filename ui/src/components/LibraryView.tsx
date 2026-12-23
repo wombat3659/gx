@@ -838,7 +838,7 @@ export function LibraryView({
                     <p className="mt-0.5 text-xs text-slate-400">
                       {game.title}
                       {port.sizeBytes > 0 ? ` · ${formatBytes(port.sizeBytes)}` : ''}
-                      {port.latestVersion && port.latestVersion !== 'v0.9.6' ? ` · ${port.latestVersion}` : ''}
+                      {port.latestVersion && port.latestVersion !== 'v0.9.7' ? ` · ${port.latestVersion}` : ''}
                     </p>
                   </div>
                   <div className="flex items-center gap-2">
@@ -958,7 +958,7 @@ export function LibraryView({
           <Cpu className="h-3.5 w-3.5" />
           System firmware &amp; keys stay safely hidden from your game list.
         </span>
-        <span className="font-mono tabular-nums">gx v0.9.6</span>
+        <span className="font-mono tabular-nums">gx v0.9.7</span>
       </div>
     </div>
   );

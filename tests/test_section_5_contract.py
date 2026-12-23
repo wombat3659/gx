@@ -52,7 +52,12 @@ class Section5ContractTests(unittest.TestCase):
         self.assertTrue(embedded.is_file(), "Embedded single-file UI missing")
         html = embedded.read_text(encoding="utf-8")
         self.assertGreater(len(html), 100_000, "Embedded single-file UI appears truncated")
-        self.assertIn("gx v0.9.5", html)
+        import re
+        cargo_toml = (ROOT / "Cargo.toml").read_text(encoding="utf-8")
+        m = re.search(r'^version\s*=\s*"([^"]+)"', cargo_toml, re.MULTILINE)
+        self.assertIsNotNone(m, "version missing from Cargo.toml")
+        ui_index = (ROOT / "ui" / "index.html").read_text(encoding="utf-8")
+        self.assertIn(f"gx v{m.group(1)}", ui_index)
         self.assertIn("<script", html)
         self.assertNotIn("fonts.googleapis.com", html)
         self.assertNotIn("cdn.tailwindcss.com", html)

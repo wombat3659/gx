@@ -47,7 +47,10 @@ import java.util.Locale;
  * OAuth/GitHub URLs safely to Chrome Custom Tabs, and supports native file pickers.
  */
 public class MainActivity extends Activity {
+    public static final String APP_VERSION = "0.9.7";
     private static final int FILE_CHOOSER_REQUEST_CODE = 8781;
+    private final java.util.concurrent.ScheduledExecutorService healthExecutor = java.util.concurrent.Executors.newSingleThreadScheduledExecutor();
+    private volatile boolean healthPollRunning = false;
 
     private WebView webView;
     private FrameLayout splashOverlay;
@@ -93,7 +96,7 @@ public class MainActivity extends Activity {
         card.setBackground(cardBg);
 
         TextView title = new TextView(this);
-        title.setText("gx v0.9.6");
+        title.setText("gx v" + APP_VERSION);
         title.setTextSize(24f);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         title.setTextColor(Color.parseColor("#2dd4bf"));
@@ -294,6 +297,22 @@ public class MainActivity extends Activity {
                     }
                     hideSplashOverlay();
                 }
+            }
+
+            @Override
+            public void onReceivedError(WebView view, android.webkit.WebResourceRequest request, android.webkit.WebResourceError error) {
+                if (request != null && request.isForMainFrame()
+                    && error != null && error.getErrorCode() == WebViewClient.ERROR_CONNECT) {
+                    Uri reqUri = request.getUrl();
+                    if (reqUri != null && "127.0.0.1".equals(reqUri.getHost())) {
+                        initialGatewayLoaded = false;
+                        showSplashOverlay("Reconnecting local engine (:8780)...", null);
+                        startDaemonAction(GxDaemonService.ACTION_START_DAEMON);
+                        waitForGatewayAndLoad("http://127.0.0.1:8780" + defaultRoute);
+                        return;
+                    }
+                }
+                super.onReceivedError(view, request, error);
             }
 
             @Override
@@ -505,7 +524,7 @@ public class MainActivity extends Activity {
     private boolean isGatewayHealthy() {
         try {
             java.net.HttpURLConnection conn =
-                (java.net.HttpURLConnection) new java.net.URL("http://127.0.0.1:8780/api/info").openConnection();
+                (java.net.HttpURLConnection) new java.net.URL("http://127.0.0.1:8780/health").openConnection();
             conn.setConnectTimeout(300);
             conn.setReadTimeout(300);
             int code = conn.getResponseCode();
@@ -530,6 +549,11 @@ public class MainActivity extends Activity {
         }
         // Keep local daemon alive and verify WebView is not stuck blank on resume
         startDaemonAction(GxDaemonService.ACTION_START_DAEMON);
+        if (!initialGatewayLoaded) {
+            showSplashOverlay("Starting local engine (:8780)...", null);
+            waitForGatewayAndLoad("http://127.0.0.1:8780" + defaultRoute);
+            return;
+        }
         final String curUrl = webView != null ? webView.getUrl() : null;
         final boolean needsUrlReload = curUrl == null
             || curUrl.isEmpty()
@@ -594,39 +618,53 @@ public class MainActivity extends Activity {
     }
 
     private void waitForGatewayAndLoad(String targetUrl) {
-        new Thread(() -> {
-            boolean ready = false;
-            for (int i = 0; i < 60; i++) {
-                if (isGatewayHealthy()) {
-                    ready = true;
-                    break;
-                }
-                try {
-                    Thread.sleep(150L);
-                } catch (InterruptedException e) {
-                    break;
-                }
-            }
-            if (ready) {
-                runOnUiThread(() -> {
-                    if (webView != null) {
-                        webView.loadUrl(targetUrl);
+        if (healthPollRunning || isFinishing() || isDestroyed() || healthExecutor.isShutdown()) {
+            return;
+        }
+        healthPollRunning = true;
+        healthExecutor.execute(() -> {
+            try {
+                boolean ready = false;
+                for (int i = 0; i < 70; i++) {
+                    if (isGatewayHealthy()) {
+                        ready = true;
+                        break;
                     }
-                });
-            } else {
-                File jniLib = new File(getApplicationInfo().nativeLibraryDir, "libgxmesh.so");
-                File recv = GxDaemonService.resolveWritableRecvDir(this);
-                String diag = "jniLib=" + jniLib.getAbsolutePath()
-                    + " (exists=" + jniLib.exists() + ", loaded=" + GxNativeBridge.isLibraryLoaded()
-                    + ", running=" + (GxNativeBridge.isLibraryLoaded() && GxNativeBridge.isRunning()) + ")\n"
-                    + (GxNativeBridge.getLoadError() != null ? "loadError=" + GxNativeBridge.getLoadError() + "\n" : "")
-                    + "allFilesPermission=" + GxDaemonService.hasAllFilesPermission() + "\n"
-                    + "recvDir=" + recv.getAbsolutePath() + "\n"
-                    + "--- daemon.log ---\n"
-                    + GxDaemonService.readLogTail(this, 35);
-                showSplashOverlay("Local engine (:8780) did not respond yet. Tap Retry or view logs below:", diag);
+                    try {
+                        Thread.sleep(200L);
+                    } catch (InterruptedException e) {
+                        break;
+                    }
+                }
+                if (ready) {
+                    runOnUiThread(() -> {
+                        if (webView != null) {
+                            webView.loadUrl(targetUrl);
+                        }
+                    });
+                } else {
+                    File jniLib = new File(getApplicationInfo().nativeLibraryDir, "libgxmesh.so");
+                    File recv = GxDaemonService.resolveWritableRecvDir(this);
+                    String diag = "jniLib=" + jniLib.getAbsolutePath()
+                        + " (exists=" + jniLib.exists() + ", loaded=" + GxNativeBridge.isLibraryLoaded()
+                        + ", running=" + (GxNativeBridge.isLibraryLoaded() && GxNativeBridge.isRunning()) + ")\n"
+                        + (GxNativeBridge.getLoadError() != null ? "loadError=" + GxNativeBridge.getLoadError() + "\n" : "")
+                        + "allFilesPermission=" + GxDaemonService.hasAllFilesPermission() + "\n"
+                        + "recvDir=" + recv.getAbsolutePath() + "\n"
+                        + "--- daemon.log ---\n"
+                        + GxDaemonService.readLogTail(this, 35);
+                    showSplashOverlay("Local engine (:8780) did not respond yet. Tap Retry or view logs below:", diag);
+                }
+            } finally {
+                healthPollRunning = false;
             }
-        }, "gx-gateway-wait").start();
+        });
+    }
+
+    @Override
+    protected void onDestroy() {
+        healthExecutor.shutdownNow();
+        super.onDestroy();
     }
 
     @Override
@@ -649,7 +687,18 @@ public class MainActivity extends Activity {
     public final class GxJsBridge {
         @JavascriptInterface
         public String getVersionName() {
-            return "0.9.6";
+            return APP_VERSION;
+        }
+
+        @JavascriptInterface
+        public long getAvailableRamBytes() {
+            android.app.ActivityManager am = (android.app.ActivityManager) getSystemService(Context.ACTIVITY_SERVICE);
+            if (am == null) {
+                return -1L;
+            }
+            android.app.ActivityManager.MemoryInfo info = new android.app.ActivityManager.MemoryInfo();
+            am.getMemoryInfo(info);
+            return info.availMem;
         }
 
         @JavascriptInterface
@@ -806,7 +855,7 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public void startVirtualLan(String localIp) {
-            // Standalone v0.9.5 operates directly over local Wi-Fi & Google Drive without a VPN service.
+            // Standalone v0.9.7 operates directly over local Wi-Fi & Google Drive without a VPN service.
         }
 
         @JavascriptInterface

@@ -172,6 +172,8 @@ export interface DaemonInfo {
   storage_fallback?: boolean;
   disk_total_bytes?: number;
   disk_free_bytes?: number;
+  has_prod_keys?: boolean;
+  ram_available_bytes?: number | null;
   drive_canonical_root?: string;
   drive_ignored_prefix?: string;
   standalone_on_device: boolean;

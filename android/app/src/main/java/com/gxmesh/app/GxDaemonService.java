@@ -134,7 +134,7 @@ public class GxDaemonService extends Service {
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         if (intent == null) {
-            updateNotification("gx Mesh v0.9.5", "Standalone local engine active (:8780)", -1);
+            updateNotification("gx Mesh v0.9.7", "Standalone local engine active (:8780)", -1);
             ensureDaemonRunning();
             return START_STICKY;
         }
@@ -150,13 +150,13 @@ public class GxDaemonService extends Service {
             return START_NOT_STICKY;
         }
         if (ACTION_RESTART.equals(action)) {
-            updateNotification("gx Mesh v0.9.5", "Switching vault storage (:8780)...", -1);
+            updateNotification("gx Mesh v0.9.7", "Switching vault storage (:8780)...", -1);
             stopDaemonEngine();
             ensureDaemonRunning();
             return START_STICKY;
         }
         if (ACTION_START_DAEMON.equals(action)) {
-            updateNotification("gx Mesh v0.9.5", "Standalone local engine active (:8780)", -1);
+            updateNotification("gx Mesh v0.9.7", "Standalone local engine active (:8780)", -1);
             ensureDaemonRunning();
             return START_STICKY;
         }

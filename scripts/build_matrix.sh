@@ -8,7 +8,7 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-VERSION="0.9.5"
+VERSION="$(awk -F'"' '/^version = / {print $2; exit}' "$ROOT_DIR/Cargo.toml")"
 OUT_DIR="$ROOT_DIR/dist/v${VERSION}"
 mkdir -p "$OUT_DIR"
 

@@ -617,6 +617,12 @@ impl DualLaneQueue {
                 inner.active_keys.remove(&key);
             }
             inner.cancel_tokens.remove(job_id);
+        } else if let Some(rec) = inner.records.get_mut(job_id) {
+            if matches!(rec.telemetry.status, JobStatus::Running) {
+                rec.telemetry.stage = "cancelling".into();
+                rec.telemetry.updated_at = Utc::now();
+                let _ = self.telemetry_tx.send(rec.telemetry.clone());
+            }
         }
         true
     }

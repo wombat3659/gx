@@ -56,6 +56,8 @@ interface GameDetailDrawerProps {
   onArtUpdated: (gameId: string) => void;
   targetOs: TargetOS;
   availableDiskBytes: number;
+  hasProdKeys?: boolean;
+  ramAvailableBytes?: number | null;
   activeConversionJob?: QueueJob;
   activeDownloadJob?: QueueJob;
   onClose: () => void;
@@ -82,6 +84,8 @@ export function GameDetailDrawer({
   onArtUpdated,
   targetOs,
   availableDiskBytes,
+  hasProdKeys: vaultHasProdKeys,
+  ramAvailableBytes,
   activeConversionJob,
   activeDownloadJob,
   onClose,
@@ -149,11 +153,13 @@ export function GameDetailDrawer({
     portForOs?.sizeBytes ?? 0
   );
   const hasEnoughSpace = availableDiskBytes <= 0 || neededBytes <= 0 || availableDiskBytes >= neededBytes + PREFLIGHT_BUFFER_BYTES;
+  const hasProdKeys = Boolean(vaultHasProdKeys || (game as unknown as { hasProdKeys?: boolean }).hasProdKeys);
   const requiresProdKeys =
-    game.console.toLowerCase().includes('switch') ||
-    game.id.toLowerCase().includes('las') ||
-    game.id.toLowerCase().includes('links-awakening') ||
-    game.ports.some((p) => p.portId.toLowerCase().includes('las-recomp'));
+    !hasProdKeys &&
+    (game.console.toLowerCase().includes('switch') ||
+      game.id.toLowerCase().includes('las') ||
+      game.id.toLowerCase().includes('links-awakening') ||
+      game.ports.some((p) => p.portId.toLowerCase().includes('las-recomp')));
 
   async function loadLiveSnapshots() {
     const snaps = await fetchSaveSnapshots(game.id);
@@ -648,6 +654,7 @@ export function GameDetailDrawer({
                       <strong>Storage:</strong>{' '}
                       {neededBytes > 0 ? `Needs ~${formatBytes(neededBytes)}` : 'Size unknown'}
                       {availableDiskBytes > 0 ? ` · ${formatBytes(availableDiskBytes)} free` : ''}
+                      {typeof ramAvailableBytes === 'number' && ramAvailableBytes > 0 ? ` · RAM ${formatBytes(ramAvailableBytes)} free` : ''}
                     </span>
                   </div>
                   <span className={`font-semibold ${hasEnoughSpace ? 'text-emerald-300' : 'text-rose-300'}`}>

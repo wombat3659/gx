@@ -1,9 +1,9 @@
-name: gx v0.9.6 — 5-Target Build Matrix
+name: gx v0.9.7 — 5-Target Build Matrix
 
 on:
   push:
     branches: [main]
-    tags: ["v0.9.6*"]
+    tags: ["v0.9.7*"]
   pull_request:
   workflow_dispatch:
 
@@ -12,6 +12,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Build & embed web UI
+        run: cd ui && (test -f package-lock.json && npm ci || npm install --legacy-peer-deps) && npm run build && cp dist/index.html ../crates/gx-gateway/assets/index.html
       - uses: dtolnay/rust-toolchain@stable
       - name: Secret & personal path audit
         run: python3 scripts/audit_secrets.py .
@@ -19,11 +24,10 @@ jobs:
         run: python3 -m unittest discover -s tests -v
       - name: Cargo workspace tests (nod-engine enabled)
         run: cargo test --workspace
-      - name: Build & embed web UI
-        run: cd ui && (test -f package-lock.json && npm ci || npm install) && npm run build && cp dist/index.html ../crates/gx-gateway/assets/index.html
       - name: Build Linux x86_64 binary
         run: cargo build --release --target x86_64-unknown-linux-gnu --bin gx
-      - uses: actions/upload-artifact@v4
+      - name: Upload Linux x86_64 artifact
+        uses: actions/upload-artifact@v4
         with:
           name: gx-linux-x86_64
           path: target/x86_64-unknown-linux-gnu/release/gx
@@ -32,6 +36,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Build & embed web UI
+        run: cd ui && (test -f package-lock.json && npm ci || npm install --legacy-peer-deps) && npm run build && cp dist/index.html ../crates/gx-gateway/assets/index.html
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: x86_64-pc-windows-gnu
@@ -39,11 +48,10 @@ jobs:
         run: |
           pip3 install ziglang
           cargo install cargo-zigbuild --locked
-      - name: Build & embed web UI
-        run: cd ui && (test -f package-lock.json && npm ci || npm install) && npm run build && cp dist/index.html ../crates/gx-gateway/assets/index.html
       - name: Build Windows gx.exe (static nod-engine)
         run: cargo zigbuild --release --target x86_64-pc-windows-gnu --bin gx
-      - uses: actions/upload-artifact@v4
+      - name: Upload Windows x86_64 artifact
+        uses: actions/upload-artifact@v4
         with:
           name: gx-windows-x86_64
           path: target/x86_64-pc-windows-gnu/release/gx.exe
@@ -52,26 +60,30 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Build & embed web UI
+        run: cd ui && (test -f package-lock.json && npm ci || npm install --legacy-peer-deps) && npm run build && cp dist/index.html ../crates/gx-gateway/assets/index.html
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-linux-android
-      - uses: android-actions/setup-android@v4
+      - uses: android-actions/setup-android@v3
       - name: Install cargo-ndk
         run: cargo install cargo-ndk --locked
-      - name: Build & embed web UI
-        run: cd ui && (test -f package-lock.json && npm ci || npm install) && npm run build && cp dist/index.html ../crates/gx-gateway/assets/index.html
       - name: Build Android ARM64 binary (static nod-engine)
         run: cargo ndk -t arm64-v8a --platform 28 build --release --bin gx
-      - uses: actions/upload-artifact@v4
+      - name: Upload Android ARM64 artifact
+        uses: actions/upload-artifact@v4
         with:
           name: gx-android-arm64
           path: target/aarch64-linux-android/release/gx
+      - name: Build Android ARM64 JNI library
+        run: cargo ndk -t arm64-v8a --platform 28 build --release -p gx-android-jni
       - name: Build GxMesh (phone) & GxQuest (quest) APKs
-        run: |
-          sdkmanager "build-tools;35.0.0" "platforms;android-35"
-          cargo ndk -t arm64-v8a --platform 28 build --release -p gx-android-jni --lib
-          bash scripts/build_android_apks.sh target/aarch64-linux-android/release/libgxmesh.so dist/v0.9.6
-      - uses: actions/upload-artifact@v4
+        run: scripts/build_android_apks.sh target/aarch64-linux-android/release/libgxmesh.so dist/apks
+      - name: Upload Android APKs artifact
+        uses: actions/upload-artifact@v4
         with:
           name: gx-android-apks
-          path: dist/v0.9.6/*.apk
+          path: dist/apks/*.apk

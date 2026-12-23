@@ -403,6 +403,7 @@ pub fn restore_snapshot(
     )?;
 
     clear_dir_preserving_meta(target_dir)?;
+    fs::create_dir_all(target_dir)?;
     extract_tar_zst(&snap_path, target_dir)?;
 
     let new_hash = compute_dir_content_blake3(target_dir)?;
@@ -997,7 +998,6 @@ pub fn delete_all_traces(
 
     if backup_saves_first {
         let scan = crate::port_registry::scan_port_data_folders(
-            vault,
             game_id,
             port_id,
             os,
@@ -1219,8 +1219,13 @@ fn upsert_save_sync_state(
 }
 
 fn clear_dir_preserving_meta(dir: &Path) -> Result<(), SaveSyncError> {
+    if dir.as_os_str().is_empty() || dir.parent().is_none() || dir.file_name().is_none() {
+        return Err(SaveSyncError::Io(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "refusing to clear unsafe or root directory",
+        )));
+    }
     if !dir.exists() {
-        fs::create_dir_all(dir)?;
         return Ok(());
     }
     for entry in fs::read_dir(dir)?.flatten() {

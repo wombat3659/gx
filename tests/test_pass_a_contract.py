@@ -216,9 +216,11 @@ class PassAContractTests(unittest.TestCase):
         self.assertIn("totalActive() == 0", bridge)
 
     def test_v095_standalone_zero_shadow_reliance(self):
+        cargo_toml = (ROOT / "Cargo.toml").read_text()
+        self.assertRegex(cargo_toml, r'version\s*=\s*"0\.9\.\d+"')
         lib_rs = (ROOT / "crates/gx-core/src/lib.rs").read_text()
         mandates = (ROOT / "crates/gx-core/src/mandates.rs").read_text()
-        self.assertIn('GX_VERSION: &str = "0.9.5"', lib_rs)
+        self.assertIn('GX_VERSION: &str = env!("CARGO_PKG_VERSION")', lib_rs)
         self.assertIn("Self::LocalVault", mandates)
         # Ensure zero hardcoded Shadow PC paths or hostnames in Rust crates
         for rs in (ROOT / "crates").rglob("*.rs"):

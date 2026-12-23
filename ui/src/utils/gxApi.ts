@@ -38,6 +38,7 @@ export interface GxAndroidBridge {
   stopVirtualLan?: () => boolean;
   isVirtualLanRunning?: () => boolean;
   getDeviceInfo?: () => string;
+  getAvailableRamBytes?: () => number;
 }
 
 declare global {

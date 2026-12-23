@@ -274,6 +274,8 @@ export default function App() {
   // Real Disk & Google Drive / rclone Storage Stats
   const [localDiskFreeBytes, setLocalDiskFreeBytes] = useState(0);
   const [localDiskTotalBytes, setLocalDiskTotalBytes] = useState(0);
+  const [hasProdKeys, setHasProdKeys] = useState(false);
+  const [ramAvailableBytes, setRamAvailableBytes] = useState<number | null>(null);
   const [gdriveStatus, setGdriveStatus] = useState<GDriveStatus | null>(null);
   const [gdriveQuota, setGdriveQuota] = useState<GDriveQuota | null>(null);
   const [gdriveLayout, setGdriveLayout] = useState<GDriveLayoutInfo | null>(null);
@@ -447,6 +449,13 @@ export default function App() {
         const totalB = info.disk_total_bytes ?? 0;
         setLocalDiskFreeBytes(freeB);
         setLocalDiskTotalBytes(totalB);
+        setHasProdKeys(Boolean(info.has_prod_keys));
+        const androidRam = getAndroidBridge()?.getAvailableRamBytes?.();
+        if (typeof androidRam === 'number' && androidRam > 0) {
+          setRamAvailableBytes(androidRam);
+        } else if (typeof info.ram_available_bytes === 'number' && info.ram_available_bytes > 0) {
+          setRamAvailableBytes(info.ram_available_bytes);
+        }
 
         const hostOs = (info.host_os as TargetOS) || targetOsRef.current;
         setPeers([
@@ -1090,7 +1099,7 @@ export default function App() {
     { id: 'nodes', label: 'Devices', icon: Radio },
   ];
 
-  const effectiveViewport: ViewportMode = windowWidth < 640 ? 'phone' : viewport;
+  const effectiveViewport: ViewportMode = viewport;
   const isPhone = effectiveViewport === 'phone';
   const isQuest = effectiveViewport === 'quest';
 
@@ -1118,7 +1127,7 @@ export default function App() {
         <div className="relative z-30 border-b border-white/[0.08] bg-[#04070d]/90 backdrop-blur-xl px-4 py-2 shrink-0">
           <div className="mx-auto flex max-w-[1380px] flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2 text-xs text-slate-400">
-              <span className="font-mono font-bold text-[var(--gx-accent)]">gx v0.9.6</span>
+              <span className="font-mono font-bold text-[var(--gx-accent)]">gx v0.9.7</span>
               <span aria-hidden="true">·</span>
               <span>On-Device Vault</span>
             </div>
@@ -1536,6 +1545,8 @@ export default function App() {
           }
           targetOs={targetOs}
           availableDiskBytes={availableDiskBytes}
+          hasProdKeys={hasProdKeys}
+          ramAvailableBytes={ramAvailableBytes}
           activeConversionJob={jobs.find(
             (j) =>
               j.kind === 'rvz_convert' &&

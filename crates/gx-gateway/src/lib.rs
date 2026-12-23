@@ -2,7 +2,7 @@
 //!
 //! Serves:
 //! * `/deck`, `/quest`, `/hud` (embedded web UI, upgraded cleanly in Section 5)
-//! * `/api/info` (v0.9.5 standalone metadata, zero Shadow PC reliance, AI disabled by default)
+//! * `/api/info` (v0.9.7 standalone metadata, zero Shadow PC reliance, AI disabled by default)
 //! * `/api/games` (local vault + Quest VR port catalog merge with `vr_mode` & multi-port badges)
 //! * `/api/installed` & `/api/uninstall` (real `.gx/gx.db` install receipts + `delete_all_traces`)
 //! * `/api/ports/*` (direct on-device GitHub Releases ETag checker + 27-port registry + custom folder override)
@@ -196,6 +196,7 @@ pub fn build_router(state: GatewayState) -> Router {
         // Live Dual-Lane Queue Telemetry WebSocket
         .route("/ws", get(ws_handler))
         // Core Info & Catalog (Shadow-Free + Strict OS/VR Separation + Alias Pairing + Live Drive Merge)
+        .route("/health", get(api_health))
         .route("/api/info", get(api_info))
         .route("/api/games", get(api_games))
         .route("/api/games/{game_id}/rename", post(api_games_rename))
@@ -337,6 +338,10 @@ async fn handle_ws(socket: WebSocket, state: GatewayState) {
     }
 }
 
+async fn api_health() -> Json<Value> {
+    Json(json!({ "ok": true, "version": gx_core::GX_VERSION }))
+}
+
 async fn api_info(State(state): State<GatewayState>) -> Json<Value> {
     let cfg = state.device_cfg.read().await;
     let ai = state.ai_cfg.read().await;
@@ -346,6 +351,8 @@ async fn api_info(State(state): State<GatewayState>) -> Json<Value> {
     info.preferred_disc_format = cfg.preferred_disc_format;
     info.ai_enabled = ai.is_enabled();
     let (disk_total_bytes, disk_free_bytes) = query_disk_space(&state.vault_root).unwrap_or((0, 0));
+    let has_prod_keys = state.vault_root.join("system").join("prod.keys").is_file();
+    let ram_available_bytes = gx_core::read_available_ram_bytes();
     Json(json!({
         "ok": info.ok,
         "version": info.version,
@@ -356,6 +363,8 @@ async fn api_info(State(state): State<GatewayState>) -> Json<Value> {
         "storage_fallback": state.storage_fallback,
         "disk_total_bytes": disk_total_bytes,
         "disk_free_bytes": disk_free_bytes,
+        "has_prod_keys": has_prod_keys,
+        "ram_available_bytes": ram_available_bytes,
         "drive_canonical_root": gdrive::DRIVE_CANONICAL_ROOT_PATH,
         "drive_ignored_prefix": gdrive::DRIVE_IGNORED_DEV_PATH,
         "standalone_on_device": true,
@@ -1198,7 +1207,11 @@ async fn api_games(
             !g.linked_ports.is_empty()
         };
         g.has_port_for_os = has_port;
-        let has_any_game = g.has_game_file || g.drive_game_file_id.is_some();
+        let effective_game_size = g.drive_game_size_bytes.filter(|&s| s > 0).unwrap_or(g.size_bytes);
+        let is_tiny_switch_port_only = g.console.to_ascii_lowercase().contains("switch")
+            && effective_game_size > 0
+            && effective_game_size < 100 * 1024 * 1024;
+        let has_any_game = (g.has_game_file || g.drive_game_file_id.is_some()) && !is_tiny_switch_port_only;
         g.pairing_status = match (has_any_game, has_port) {
             (true, true) => "ready".to_string(),
             (true, false) => "game_only".to_string(),
@@ -2440,10 +2453,22 @@ async fn api_saves_restore(
     AxPath(game_id): AxPath<String>,
     Json(req): Json<RestoreSnapReq>,
 ) -> Json<Value> {
-    let target = req
-        .target_dir
-        .map(PathBuf::from)
-        .unwrap_or_else(|| state.vault_root.join("saves").join(&game_id));
+    let target = match req.target_dir {
+        Some(dir) if !dir.trim().is_empty() => PathBuf::from(dir.trim()),
+        _ => {
+            return Json(json!({
+                "ok": false,
+                "error": "target_dir is required to restore a save snapshot safely"
+            }));
+        }
+    };
+    let protected_vault_save = state.vault_root.join("saves").join(&game_id);
+    if target == state.vault_root || target == protected_vault_save {
+        return Json(json!({
+            "ok": false,
+            "error": "refusing to restore directly into vault root or vault saves directory"
+        }));
+    }
     let vault = state.vault.lock().unwrap();
     match restore_snapshot(
         &vault,
@@ -4071,7 +4096,7 @@ mod tests {
 
         // 1. /api/info -> v0.9.5, standalone, zero Shadow, AI disabled, REAL OS disk space!
         let info = json_get(&app, "/api/info").await;
-        assert_eq!(info["version"], "0.9.5");
+        assert_eq!(info["version"], gx_core::GX_VERSION);
         assert_eq!(info["standalone_on_device"], true);
         assert_eq!(info["shadow_required"], false);
         assert_eq!(info["ai_enabled"], false);
@@ -4170,7 +4195,7 @@ mod tests {
             )
             .unwrap();
             assert!(html.len() > 100_000, "embedded UI too small on {route}");
-            assert!(html.contains("gx v0.9.5"), "missing v0.9.5 title on {route}");
+            assert!(html.contains(&format!("gx v{}", gx_core::GX_VERSION)), "missing version title on {route}");
         }
 
         let _ = fs::remove_dir_all(&base);

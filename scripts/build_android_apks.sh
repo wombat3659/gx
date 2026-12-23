@@ -11,8 +11,8 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 NATIVE_LIB="${1:?Usage: build_android_apks.sh <libgxmesh.so> [out-dir]}"
-OUT_DIR="${2:-$ROOT_DIR/dist/v0.9.5}"
-VERSION="0.9.5"
+VERSION="$(awk -F'"' '/^version = / {print $2; exit}' "$ROOT_DIR/Cargo.toml")"
+OUT_DIR="${2:-$ROOT_DIR/dist/v${VERSION}}"
 
 ANDROID_HOME="${ANDROID_HOME:-/opt/android-sdk}"
 BUILD_TOOLS="${BUILD_TOOLS:-$ANDROID_HOME/build-tools/35.0.0}"
@@ -95,6 +95,7 @@ build_flavor() {
     -R "$WORK_DIR/res_flat/res.zip" \
     --min-sdk-version 28 \
     --target-sdk-version 35 \
+    --version-name "$VERSION" \
     -o "$stage/unaligned.apk"
 
   cp "$WORK_DIR/dex/classes.dex" "$stage/classes.dex"

@@ -290,6 +290,7 @@ pub fn build_online_art_candidates_with_hints(
 
     if let Some(m) = meta {
         if let (Some(sys), Some(title)) = (m.libretro_system, m.libretro_title) {
+            if sys != "Nintendo - Nintendo Switch" {
             let repo = libretro_repo_name(sys);
             let clean_title = libretro_sanitize_title(title);
             let encoded_title = url_path_encode(&clean_title);
@@ -299,6 +300,7 @@ pub fn build_online_art_candidates_with_hints(
             push_unique(format!(
                 "https://raw.githubusercontent.com/libretro-thumbnails/{repo}/master/Named_Titles/{encoded_title}.png",
             ));
+            }
         }
         if let Some(app_id) = m.steam_app_id {
             push_unique(format!(
@@ -310,7 +312,11 @@ pub fn build_online_art_candidates_with_hints(
         }
         if let (Some(sys), Some(disc)) = (m.gametdb_system, m.disc_id) {
             push_unique(format!("https://art.gametdb.com/{sys}/coverHQ/US/{disc}.jpg"));
-            push_unique(format!("https://art.gametdb.com/{sys}/cover/US/{disc}.png"));
+            if sys == "switch" {
+                push_unique(format!("https://art.gametdb.com/{sys}/cover/US/{disc}.jpg"));
+            } else {
+                push_unique(format!("https://art.gametdb.com/{sys}/cover/US/{disc}.png"));
+            }
         }
     }
 
@@ -445,7 +451,7 @@ pub async fn resolve_game_artwork_with_hints(
         let timeout_secs = if url.contains("gametdb.com") { 3 } else { 5 };
         let Ok(resp) = client
             .get(&url)
-            .header("User-Agent", "gx-mesh/0.9.5")
+            .header("User-Agent", gx_core::GX_USER_AGENT)
             .timeout(Duration::from_secs(timeout_secs))
             .send()
             .await

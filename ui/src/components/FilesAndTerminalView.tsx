@@ -63,7 +63,7 @@ export function FilesAndTerminalView({
 
   const [termInput, setTermInput] = useState('');
   const [termLines, setTermLines] = useState<string[]>([
-    `gx v0.9.6 connected to ${activeTerminalNode}`,
+    `gx v0.9.7 connected to ${activeTerminalNode}`,
     'Type "help", "status", "verify", or "clear".',
   ]);
 
