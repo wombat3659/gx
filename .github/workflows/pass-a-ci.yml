@@ -68,7 +68,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-linux-android
-      - uses: android-actions/setup-android@v3
+      - uses: android-actions/setup-android@v4
       - name: Install cargo-ndk
         run: cargo install cargo-ndk --locked
       - name: Build Android ARM64 binary (static nod-engine)
