@@ -380,7 +380,13 @@ export function LibraryView({
               type="text"
               value={newSrcPath}
               onChange={(e) => setNewSrcPath(e.target.value)}
-              placeholder="Path (e.g. /storage/emulated/0/GxMesh)"
+              placeholder={
+                targetOs === 'windows'
+                  ? 'Path (e.g. %LOCALAPPDATA%\\gx\\GxVault)'
+                  : targetOs === 'linux'
+                    ? 'Path (e.g. ~/.local/share/gx/GxVault)'
+                    : 'Path (e.g. /storage/emulated/0/GxMesh)'
+              }
               aria-label="Folder path"
               className="flex-1 min-w-[200px] rounded-lg border border-white/12 bg-[#070b13] px-3 py-2 text-xs font-mono text-white outline-none focus:border-[var(--gx-accent)]"
             />
@@ -838,7 +844,7 @@ export function LibraryView({
                     <p className="mt-0.5 text-xs text-slate-400">
                       {game.title}
                       {port.sizeBytes > 0 ? ` · ${formatBytes(port.sizeBytes)}` : ''}
-                      {port.latestVersion && port.latestVersion !== 'v0.9.7' ? ` · ${port.latestVersion}` : ''}
+                      {port.latestVersion && port.latestVersion !== 'v0.9.8' ? ` · ${port.latestVersion}` : ''}
                     </p>
                   </div>
                   <div className="flex items-center gap-2">
@@ -958,7 +964,7 @@ export function LibraryView({
           <Cpu className="h-3.5 w-3.5" />
           System firmware &amp; keys stay safely hidden from your game list.
         </span>
-        <span className="font-mono tabular-nums">gx v0.9.7</span>
+        <span className="font-mono tabular-nums">gx v0.9.8</span>
       </div>
     </div>
   );

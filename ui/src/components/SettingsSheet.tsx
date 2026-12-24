@@ -192,7 +192,7 @@ export function SettingsSheet({
           <div>
             <h2 className="font-display text-lg font-bold text-white">Settings</h2>
             <p className="text-xs text-slate-400">
-              gx v0.9.7 · Runs directly on this device
+              gx v0.9.8 · Runs directly on this device
             </p>
           </div>
           <button

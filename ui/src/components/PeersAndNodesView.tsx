@@ -82,7 +82,7 @@ export function PeersAndNodesView({
             disk_free_bytes?: number;
           };
           setExecOut(
-            `[local engine · gx v${info.version ?? '0.9.7'}]\n` +
+            `[local engine · gx v${info.version ?? '0.9.8'}]\n` +
               `device=${info.device_name ?? 'local'} os=${info.host_os ?? 'unknown'}\n` +
               `vault=${info.vault_root ?? 'n/a'}\n` +
               `free_bytes=${info.disk_free_bytes ?? 0}`

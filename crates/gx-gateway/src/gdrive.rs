@@ -996,6 +996,211 @@ pub struct DriveVolumeFile {
     pub volume_index: u32,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DriveEntryRole {
+    #[default]
+    Base,
+    Update,
+    Dlc,
+    Mod,
+}
+
+/// Detect whether a Drive folder name is a shared console bucket (e.g. `games/switch/`)
+/// so loose ROM/NSP/XCI/NSZ files inside it derive their own `game_id` instead of collapsing
+/// into a single entry titled `"switch"` with `console: "Vault Game"`.
+pub fn console_bucket_label(folder_name: &str) -> Option<&'static str> {
+    match folder_name.trim().to_ascii_lowercase().as_str() {
+        "switch" | "nsw" | "ns" => Some("Switch"),
+        "switch2" | "switch 2" | "switch-2" | "ns2" => Some("Switch 2"),
+        "wiiu" | "wii u" | "wii-u" => Some("Wii U"),
+        "wii" => Some("Wii"),
+        "gamecube" | "gc" | "ngc" => Some("GameCube"),
+        "n64" => Some("N64"),
+        "snes" => Some("SNES"),
+        "nds" | "ds" => Some("NDS"),
+        "3ds" => Some("3DS"),
+        "gba" => Some("GBA"),
+        "gbc" => Some("GBC"),
+        "ps2" => Some("PS2"),
+        "pc" => Some("PC"),
+        _ => None,
+    }
+}
+
+/// True if `word` appears in `haystack` delimited by non-alphanumeric boundaries (or string ends).
+fn contains_word_boundary(haystack: &str, word: &str) -> bool {
+    let wb = word.as_bytes();
+    let hb = haystack.as_bytes();
+    if wb.is_empty() || wb.len() > hb.len() {
+        return false;
+    }
+    let mut start = 0;
+    while let Some(rel) = haystack[start..].find(word) {
+        let idx = start + rel;
+        let end = idx + wb.len();
+        let left_ok = idx == 0 || !hb[idx - 1].is_ascii_alphanumeric();
+        let right_ok = end == hb.len() || !hb[end].is_ascii_alphanumeric();
+        if left_ok && right_ok {
+            return true;
+        }
+        start = idx + 1;
+    }
+    false
+}
+
+/// True if `lower` contains a bracketed non-zero numeric Switch patch tag like `[v65536]` or `[v786432]`.
+/// `[v0]` is a base dump and returns `false`.
+fn has_nonzero_switch_patch_tag(lower: &str) -> bool {
+    let bytes = lower.as_bytes();
+    let mut i = 0;
+    while i + 3 < bytes.len() {
+        if bytes[i] == b'[' && bytes[i + 1] == b'v' {
+            let mut j = i + 2;
+            while j < bytes.len() && bytes[j].is_ascii_digit() {
+                j += 1;
+            }
+            if j > i + 2 && j < bytes.len() && bytes[j] == b']' {
+                if let Ok(ver) = lower[i + 2..j].parse::<u64>() {
+                    if ver > 0 {
+                        return true;
+                    }
+                }
+            }
+            i = j;
+        } else {
+            i += 1;
+        }
+    }
+    false
+}
+
+/// True if `lower` contains an explicit update version tag like `v1.1`, `v1.2`, `v1.3`, `v2.0`+
+/// bounded by non-alphanumeric delimiters. Base `v1.0` / `v1.0.0` tags return `false`.
+fn has_update_semver_tag(lower: &str) -> bool {
+    let bytes = lower.as_bytes();
+    let mut i = 0;
+    while i + 3 < bytes.len() {
+        if bytes[i] == b'v' && (i == 0 || !bytes[i - 1].is_ascii_alphanumeric()) {
+            let mut j = i + 1;
+            while j < bytes.len() && bytes[j].is_ascii_digit() {
+                j += 1;
+            }
+            if j > i + 1 && j < bytes.len() && bytes[j] == b'.' {
+                let major_str = &lower[i + 1..j];
+                let k_start = j + 1;
+                let mut k = k_start;
+                while k < bytes.len() && bytes[k].is_ascii_digit() {
+                    k += 1;
+                }
+                if k > k_start {
+                    let minor_str = &lower[k_start..k];
+                    let right_ok = k == bytes.len() || !bytes[k].is_ascii_alphanumeric();
+                    if right_ok {
+                        if let (Ok(major), Ok(minor)) =
+                            (major_str.parse::<u32>(), minor_str.parse::<u32>())
+                        {
+                            if major >= 2 || (major == 1 && minor >= 1) {
+                                return true;
+                            }
+                        }
+                    }
+                }
+                i = k;
+                continue;
+            }
+        }
+        i += 1;
+    }
+    false
+}
+
+/// Return a bracketed 16-hex-character Switch title ID (`0100[0-9a-f]{12}`) if present.
+/// GameCube/Wii IDs like `[GM4E01]`, `[RMGE01]` and CRC tags like `[A1B2C3D4]` never match.
+fn find_switch_title_id(lower: &str) -> Option<&str> {
+    let bytes = lower.as_bytes();
+    let mut i = 0;
+    while i + 18 <= bytes.len() {
+        if bytes[i] == b'[' && bytes[i + 17] == b']' {
+            let tid = &lower[i + 1..i + 17];
+            if tid.starts_with("0100") && tid.chars().all(|c| c.is_ascii_hexdigit()) {
+                return Some(tid);
+            }
+        }
+        i += 1;
+    }
+    None
+}
+
+/// True when the entry clearly belongs to Nintendo Switch context (extension, folder, or title ID).
+fn is_switch_context(lower: &str, folder_low: &str) -> bool {
+    lower.ends_with(".nsp")
+        || lower.ends_with(".xci")
+        || lower.ends_with(".nsz")
+        || folder_low == "switch"
+        || folder_low.starts_with("switch/")
+        || folder_low.ends_with("/switch")
+        || folder_low.contains("/switch/")
+        || find_switch_title_id(lower).is_some()
+}
+
+/// Classify a Drive game/file entry as `Base`, `Update`, `Dlc`, or `Mod`.
+/// Uses strict rules so legitimate `v1.0` / `[v0]` base dumps, N64 `(v1.1)`/`(v1.2)` revisions,
+/// GameCube/Wii `[GM4E01]`/`[RMGE01]` IDs, CRC tags `[A1B2C3D4]`, and titles containing
+/// substrings like "Modern" or "ModNation" remain `Base`.
+pub fn classify_drive_entry_role(filename: &str, folder_name: &str) -> DriveEntryRole {
+    let lower = filename.trim().to_ascii_lowercase();
+    let folder_low = folder_name.trim().to_ascii_lowercase();
+
+    if folder_low == "mods" || folder_low.starts_with("mods/") {
+        return DriveEntryRole::Mod;
+    }
+
+    // Check explicit bracketed 16-hex Switch title IDs: [0100...000] = base, ...800 = update, other = DLC.
+    let switch_tid = find_switch_title_id(&lower);
+    if let Some(tid) = switch_tid {
+        if tid.ends_with("800") {
+            return DriveEntryRole::Update;
+        }
+        if !tid.ends_with("000") {
+            return DriveEntryRole::Dlc;
+        }
+    }
+
+    // Mod / patch / readme detection (word-boundary safe).
+    if lower.contains("mareshine")
+        || contains_word_boundary(&lower, "readme")
+        || contains_word_boundary(&lower, "patch")
+        || contains_word_boundary(&lower, "mod")
+        || lower.contains("hd-pack")
+        || lower.contains("hd_pack")
+        || contains_word_boundary(&lower, "retex")
+        || contains_word_boundary(&lower, "texture")
+    {
+        return DriveEntryRole::Mod;
+    }
+
+    // DLC detection (word-boundary safe).
+    if contains_word_boundary(&lower, "dlc")
+        || contains_word_boundary(&lower, "unlocker")
+        || contains_word_boundary(&lower, "expansion")
+    {
+        return DriveEntryRole::Dlc;
+    }
+
+    // Explicit update markers only; require Switch context before applying `v1.1+` or `[v65536]+`
+    // update rules so N64 `(v1.1)` / `(v1.2)` ROM revisions stay `Base`.
+    let switch_ctx = is_switch_context(&lower, &folder_low);
+    if contains_word_boundary(&lower, "update")
+        || contains_word_boundary(&lower, "upd")
+        || (switch_ctx && (has_nonzero_switch_patch_tag(&lower) || has_update_semver_tag(&lower)))
+    {
+        return DriveEntryRole::Update;
+    }
+
+    DriveEntryRole::Base
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DriveGameEntry {
     pub file_id: String,
@@ -1013,6 +1218,8 @@ pub struct DriveGameEntry {
     pub volumes: Vec<DriveVolumeFile>,
     #[serde(default)]
     pub encrypted: bool,
+    #[serde(default)]
+    pub role: DriveEntryRole,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1367,19 +1574,37 @@ pub async fn scan_drive_archive_catalog(
                     let children = list_folder_all(client, token, &entry.id).await.unwrap_or_default();
                     for ch in children {
                         if is_folder(&ch) {
-                            let canon_gid = gx_core::port_registry::canonical_game_id(&ch.name);
+                            let bucket_console = console_bucket_label(&ch.name);
                             let sub_files = list_folder_all(client, token, &ch.id).await.unwrap_or_default();
                             for sf in sub_files {
                                 if !is_folder(&sf) {
                                     let sz = parse_drive_size(&sf);
+                                    let role = classify_drive_entry_role(&sf.name, &ch.name);
+                                    // Avoid collapsing loose ROM/NSP/XCI/NSZ files inside `games/switch/`
+                                    // into a single entry titled `"switch"`.
+                                    let (entry_gid, entry_title, entry_console) = if let Some(con) = bucket_console {
+                                        let stem = Path::new(&sf.name)
+                                            .file_stem()
+                                            .and_then(|s| s.to_str())
+                                            .unwrap_or(&sf.name);
+                                        let gid = gx_core::port_registry::canonical_game_id(stem);
+                                        let cleaned = crate::vault_index::clean_display_title(stem);
+                                        (
+                                            gid,
+                                            if cleaned.is_empty() { None } else { Some(cleaned) },
+                                            Some(con.to_string()),
+                                        )
+                                    } else {
+                                        (gx_core::port_registry::canonical_game_id(&ch.name), None, None)
+                                    };
                                     catalog.games.push(DriveGameEntry {
                                         file_id: sf.id.clone(),
                                         filename: sf.name.clone(),
                                         size_bytes: sz,
-                                        game_id: canon_gid.clone(),
+                                        game_id: entry_gid,
                                         folder_name: ch.name.clone(),
-                                        title: None,
-                                        console: None,
+                                        title: entry_title,
+                                        console: entry_console,
                                         pkg_id: None,
                                         volumes: vec![DriveVolumeFile {
                                             file_id: sf.id.clone(),
@@ -1388,6 +1613,7 @@ pub async fn scan_drive_archive_catalog(
                                             volume_index: 1,
                                         }],
                                         encrypted: sf.name.to_ascii_lowercase().ends_with(".7z"),
+                                        role,
                                     });
                                 }
                             }
@@ -1398,6 +1624,7 @@ pub async fn scan_drive_archive_catalog(
                                 .unwrap_or(&ch.name);
                             let canon_gid = gx_core::port_registry::canonical_game_id(stem);
                             let sz = parse_drive_size(&ch);
+                            let role = classify_drive_entry_role(&ch.name, "games");
                             catalog.games.push(DriveGameEntry {
                                 file_id: ch.id.clone(),
                                 filename: ch.name.clone(),
@@ -1414,6 +1641,7 @@ pub async fn scan_drive_archive_catalog(
                                     volume_index: 1,
                                 }],
                                 encrypted: ch.name.to_ascii_lowercase().ends_with(".7z"),
+                                role,
                             });
                         }
                     }
@@ -1517,13 +1745,14 @@ pub async fn scan_drive_archive_catalog(
                 .extension()
                 .and_then(|e| e.to_str())
                 .unwrap_or("");
-            if matches!(ext, "rvz" | "iso" | "z64" | "n64" | "v64" | "gcm" | "wbfs" | "nsp" | "xci") {
+            if matches!(ext, "rvz" | "iso" | "z64" | "n64" | "v64" | "gcm" | "wbfs" | "nsp" | "xci" | "nsz") {
                 let stem = Path::new(&entry.name)
                     .file_stem()
                     .and_then(|s| s.to_str())
                     .unwrap_or(&entry.name);
                 let canon_gid = gx_core::port_registry::canonical_game_id(stem);
                 let sz = parse_drive_size(entry);
+                let role = classify_drive_entry_role(&entry.name, &root.path_label);
                 catalog.games.push(DriveGameEntry {
                     file_id: entry.id.clone(),
                     filename: entry.name.clone(),
@@ -1540,6 +1769,7 @@ pub async fn scan_drive_archive_catalog(
                         volume_index: 1,
                     }],
                     encrypted: false,
+                    role,
                 });
             }
         }
@@ -1549,6 +1779,18 @@ pub async fn scan_drive_archive_catalog(
     for vols in catalog.raw_packages.values_mut() {
         vols.sort_by_key(|v| (v.volume_index, v.filename.clone()));
     }
+
+    // Deduplicate repeated APK / port entries by canonical key (port_id, target_os, filename, size_bytes)
+    let mut seen_ports = std::collections::HashSet::new();
+    catalog.ports.retain(|p| {
+        let key = (
+            p.port_id.to_ascii_lowercase(),
+            p.target_os,
+            p.filename.to_ascii_lowercase(),
+            p.size_bytes,
+        );
+        seen_ports.insert(key)
+    });
 
     Ok(catalog)
 }
@@ -1924,5 +2166,72 @@ root_folder_id = 1abcFolderId
             parse_legacy_profile_filename("prof_zelda-mm_android.7z"),
             Some(("zelda-mm".to_string(), gx_core::mandates::TargetOs::Android))
         );
+    }
+
+    #[test]
+    fn classifies_base_update_dlc_mod_roles_and_console_buckets() {
+        assert_eq!(
+            classify_drive_entry_role("Pokemon Legends Z-A [0100F43008C44000][v0].xci", "switch"),
+            DriveEntryRole::Base
+        );
+        assert_eq!(
+            classify_drive_entry_role("Base Switch Game [0100F43008C44000][v1.0].nsp", "switch"),
+            DriveEntryRole::Base
+        );
+        assert_eq!(
+            classify_drive_entry_role("Base Switch Game v1.0.0 [v0].xci", "switch"),
+            DriveEntryRole::Base
+        );
+        assert_eq!(
+            classify_drive_entry_role("ModNation Racers.iso", "games"),
+            DriveEntryRole::Base
+        );
+        assert_eq!(
+            classify_drive_entry_role("Modern Warfare.iso", "games"),
+            DriveEntryRole::Base
+        );
+        assert_eq!(
+            classify_drive_entry_role("Legend of Zelda, The - Ocarina of Time (USA) (v1.1).z64", "n64"),
+            DriveEntryRole::Base
+        );
+        assert_eq!(
+            classify_drive_entry_role("Super Mario 64 (USA) (v1.2).n64", "n64"),
+            DriveEntryRole::Base
+        );
+        assert_eq!(
+            classify_drive_entry_role("Mario Kart Double Dash [GM4E01].rvz", "gamecube"),
+            DriveEntryRole::Base
+        );
+        assert_eq!(
+            classify_drive_entry_role("Super Mario Galaxy [RMGE01].rvz", "wii"),
+            DriveEntryRole::Base
+        );
+        assert_eq!(
+            classify_drive_entry_role("Some N64 Dump [A1B2C3D4].z64", "n64"),
+            DriveEntryRole::Base
+        );
+        assert_eq!(
+            classify_drive_entry_role("Zelda TOTK [01007EF00011E800][v786432].nsp", "switch"),
+            DriveEntryRole::Update
+        );
+        assert_eq!(
+            classify_drive_entry_role("Some Game [01007EF00011E000][v1.2].nsp", "switch"),
+            DriveEntryRole::Update
+        );
+        assert_eq!(
+            classify_drive_entry_role("Zelda TOTK [01007EF00011F001][v196608].nsp", "switch"),
+            DriveEntryRole::Dlc
+        );
+        assert_eq!(
+            classify_drive_entry_role("Mareshine Tropical Freeze v1.3 patch", "games"),
+            DriveEntryRole::Mod
+        );
+        assert_eq!(
+            classify_drive_entry_role("Mareshine-patch.zip", "games"),
+            DriveEntryRole::Mod
+        );
+        assert_eq!(console_bucket_label("switch"), Some("Switch"));
+        assert_eq!(console_bucket_label("GameCube"), Some("GameCube"));
+        assert_eq!(console_bucket_label("zelda-ww"), None);
     }
 }

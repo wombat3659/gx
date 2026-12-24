@@ -56,29 +56,78 @@ async fn main() {
     }
 }
 
-async fn run_daemon(args: &[String]) -> Result<(), String> {
-    let mut data_dir = std::env::var("GX_DATA_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|_| PathBuf::from(".gx_data"));
-    let mut recv_dir = PathBuf::from(gx_core::CANONICAL_ANDROID_ROOT);
-    if !cfg!(target_os = "android") {
-        recv_dir = std::env::current_dir()
-            .unwrap_or_else(|_| PathBuf::from("."))
-            .join("GxVault");
+fn default_platform_data_dir() -> PathBuf {
+    if let Ok(env_dir) = std::env::var("GX_DATA_DIR") {
+        let trimmed = env_dir.trim();
+        if !trimmed.is_empty() {
+            return PathBuf::from(trimmed);
+        }
     }
+    #[cfg(target_os = "windows")]
+    {
+        if let Ok(local_app) = std::env::var("LOCALAPPDATA") {
+            let trimmed = local_app.trim();
+            if !trimmed.is_empty() {
+                return PathBuf::from(trimmed).join("gx");
+            }
+        }
+        if let Ok(user_profile) = std::env::var("USERPROFILE") {
+            return PathBuf::from(user_profile).join("AppData").join("Local").join("gx");
+        }
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "android")))]
+    {
+        if let Ok(xdg_data) = std::env::var("XDG_DATA_HOME") {
+            let trimmed = xdg_data.trim();
+            if !trimmed.is_empty() {
+                return PathBuf::from(trimmed).join("gx");
+            }
+        }
+        if let Ok(home) = std::env::var("HOME") {
+            return PathBuf::from(home).join(".local").join("share").join("gx");
+        }
+    }
+    PathBuf::from(".gx_data")
+}
+
+fn default_platform_vault_root(data_dir: &std::path::Path) -> PathBuf {
+    if cfg!(target_os = "android") {
+        return PathBuf::from(gx_core::CANONICAL_ANDROID_ROOT);
+    }
+    data_dir.join("GxVault")
+}
+
+fn print_daemon_usage() {
+    eprintln!("Usage: gx daemon [OPTIONS]");
+    eprintln!("Options:");
+    eprintln!("  --vault-root <path>   Set vault root directory (alias: --recv-dir)");
+    eprintln!("  --data-dir <path>     Set device config/state directory (env: GX_DATA_DIR)");
+    eprintln!("  --http-bind <addr>    Bind address (default: 127.0.0.1:8780)");
+    eprintln!("  --name <device_name>  Display name for this device (default: gx-device)");
+    eprintln!("  --role <role>         Accepted for Android wrapper compatibility");
+    eprintln!("  -h, --help            Show this help message");
+}
+
+async fn run_daemon(args: &[String]) -> Result<(), String> {
+    let mut data_dir = default_platform_data_dir();
+    let mut explicit_vault_root: Option<PathBuf> = None;
     let mut http_bind = format!("127.0.0.1:{}", gx_core::DAEMON_DEFAULT_PORT);
     let mut name = "gx-device".to_string();
 
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
+            "-h" | "--help" => {
+                print_daemon_usage();
+                return Ok(());
+            }
             "--data-dir" => {
                 i += 1;
                 data_dir = PathBuf::from(args.get(i).ok_or("missing --data-dir")?);
             }
             "--recv-dir" | "--vault-root" => {
                 i += 1;
-                recv_dir = PathBuf::from(args.get(i).ok_or("missing --recv-dir")?);
+                explicit_vault_root = Some(PathBuf::from(args.get(i).ok_or("missing --vault-root")?));
             }
             "--http-bind" => {
                 i += 1;
@@ -97,9 +146,23 @@ async fn run_daemon(args: &[String]) -> Result<(), String> {
         i += 1;
     }
 
+    let recv_dir = if let Some(explicit) = explicit_vault_root {
+        explicit
+    } else {
+        let cfg_path = data_dir.join("device_config.json");
+        gx_core::vault_db::DeviceConfig::load_from_file(&cfg_path)
+            .ok()
+            .map(|c| c.active_vault_root)
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or_else(|| default_platform_vault_root(&data_dir))
+    };
+
     let addr: std::net::SocketAddr = http_bind
         .parse()
         .map_err(|e| format!("invalid --http-bind {http_bind}: {e}"))?;
+    eprintln!("gx v{GX_VERSION} starting daemon:");
+    eprintln!("  data_dir:   {}", data_dir.display());
+    eprintln!("  vault_root: {}", recv_dir.display());
     let state =
         gx_gateway::GatewayState::new(data_dir, recv_dir, addr.port(), name, None).await?;
     eprintln!("gx v{GX_VERSION} standalone daemon listening on http://{addr}");
@@ -483,6 +546,7 @@ fn print_usage() {
     eprintln!("gx {GX_VERSION} — standalone deterministic vault CLI (zero Shadow PC / AI dependency)");
     eprintln!("Usage:");
     eprintln!("  gx version");
+    eprintln!("  gx daemon [--vault-root <path>] [--data-dir <path>] [--http-bind <addr>] [--name <name>]");
     eprintln!("  gx inspect <disc_image>");
     eprintln!("  gx convert <input.rvz> [--out <path>] [--game <game_id>] [--delete-source]");
     eprintln!("  gx vault [init <root> | export <src> <dest> [--format rvz|iso|on_demand] | verify <root> [--game <id>] [--deep]]");

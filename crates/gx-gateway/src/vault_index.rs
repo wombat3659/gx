@@ -835,6 +835,7 @@ pub fn apply_decrypted_index_to_catalog(
             pkg_id: Some(pkg_key),
             volumes: vols.clone(),
             encrypted: true,
+            role: crate::gdrive::classify_drive_entry_role(&first.filename, &catalog.root_label),
         };
 
         let key = canon.to_ascii_lowercase();

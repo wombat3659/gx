@@ -2,7 +2,7 @@
 //!
 //! Serves:
 //! * `/deck`, `/quest`, `/hud` (embedded web UI, upgraded cleanly in Section 5)
-//! * `/api/info` (v0.9.7 standalone metadata, zero Shadow PC reliance, AI disabled by default)
+//! * `/api/info` (v0.9.8 standalone metadata, zero Shadow PC reliance, AI disabled by default)
 //! * `/api/games` (local vault + Quest VR port catalog merge with `vr_mode` & multi-port badges)
 //! * `/api/installed` & `/api/uninstall` (real `.gx/gx.db` install receipts + `delete_all_traces`)
 //! * `/api/ports/*` (direct on-device GitHub Releases ETag checker + 27-port registry + custom folder override)
@@ -212,6 +212,7 @@ pub fn build_router(state: GatewayState) -> Router {
         .route("/api/art/{game_id}/refresh", post(api_art_refresh))
         .route("/api/art/{game_id}/upload", post(api_art_upload))
         // Direct On-Device Ports & Verified Registry
+        .route("/api/ports", get(api_ports_summary))
         .route("/api/ports/list", get(api_ports_list))
         .route("/api/ports/registry", get(api_ports_registry))
         .route("/api/ports/check", post(api_ports_check))
@@ -365,7 +366,7 @@ async fn api_info(State(state): State<GatewayState>) -> Json<Value> {
         "disk_free_bytes": disk_free_bytes,
         "has_prod_keys": has_prod_keys,
         "ram_available_bytes": ram_available_bytes,
-        "drive_canonical_root": gdrive::DRIVE_CANONICAL_ROOT_PATH,
+        "drive_canonical_root": cfg.drive_canonical_root,
         "drive_ignored_prefix": gdrive::DRIVE_IGNORED_DEV_PATH,
         "standalone_on_device": true,
         "shadow_required": false,
@@ -1109,15 +1110,22 @@ async fn api_games(
                         .filter(|s| !s.is_empty())
                 })
                 .unwrap_or_else(|| friendly_game_title(&canon));
+            let is_base_role = dg.role == gdrive::DriveEntryRole::Base;
             by_game
                 .entry(canon.clone())
                 .and_modify(|existing| {
-                    if existing.drive_game_file_id.is_none() {
-                        existing.drive_game_file_id = Some(dg.file_id.clone());
-                        existing.drive_game_filename = Some(dg.filename.clone());
-                        existing.drive_game_size_bytes = Some(dg.size_bytes);
-                        if existing.size_bytes == 0 {
-                            existing.size_bytes = dg.size_bytes;
+                    if is_base_role {
+                        let existing_is_smaller = existing
+                            .drive_game_size_bytes
+                            .map(|s| dg.size_bytes > s)
+                            .unwrap_or(true);
+                        if existing.drive_game_file_id.is_none() || existing_is_smaller {
+                            existing.drive_game_file_id = Some(dg.file_id.clone());
+                            existing.drive_game_filename = Some(dg.filename.clone());
+                            existing.drive_game_size_bytes = Some(dg.size_bytes);
+                            if existing.size_bytes == 0 || existing_is_smaller {
+                                existing.size_bytes = dg.size_bytes;
+                            }
                         }
                     }
                     if existing.console == "Vault Game" || existing.console == "Google Drive" {
@@ -1567,14 +1575,23 @@ async fn api_download_game(
 
     let cat_opt = get_or_refresh_drive_catalog(&state, false).await;
     let matched_entry = cat_opt.as_ref().and_then(|cat| {
-        cat.games.iter().find(|g| {
-            g.game_id.eq_ignore_ascii_case(&canon)
-                || req
-                    .drive_file_id
-                    .as_deref()
-                    .map(|fid| g.file_id == fid)
-                    .unwrap_or(false)
-        })
+        if let Some(explicit_fid) = req.drive_file_id.as_deref().filter(|s| !s.trim().is_empty()) {
+            return cat.games.iter().find(|g| g.file_id == explicit_fid);
+        }
+        // Prefer `Base` role entries when downloading a base game by game_id, picking
+        // the largest base file so an update/DLC/mod archive never replaces it.
+        // For merged Switch base+update dumps where zero `Base` entries exist for the game,
+        // fall back explicitly to the largest `Update`-tagged entry.
+        cat.games
+            .iter()
+            .filter(|g| g.game_id.eq_ignore_ascii_case(&canon) && g.role == gdrive::DriveEntryRole::Base)
+            .max_by_key(|g| g.size_bytes)
+            .or_else(|| {
+                cat.games
+                    .iter()
+                    .filter(|g| g.game_id.eq_ignore_ascii_case(&canon) && g.role == gdrive::DriveEntryRole::Update)
+                    .max_by_key(|g| g.size_bytes)
+            })
     });
 
     let (file_id, filename, primary_size, extra_vols_raw) = if let Some(found) = matched_entry {
@@ -2128,6 +2145,31 @@ async fn api_uninstall(
     }
 }
 
+async fn api_ports_summary() -> Json<Value> {
+    let ports: Vec<Value> = PORT_REGISTRY
+        .iter()
+        .map(|p| {
+            let supported_os: Vec<&'static str> = p
+                .supported_os_list()
+                .into_iter()
+                .map(|o| o.as_str())
+                .collect();
+            json!({
+                "port_id": p.port_id,
+                "game_id": p.game_id,
+                "display_name": p.display_name,
+                "supported_os": supported_os,
+                "vr_mode": p.vr_mode,
+            })
+        })
+        .collect();
+    Json(json!({
+        "ok": true,
+        "count": ports.len(),
+        "ports": ports,
+    }))
+}
+
 async fn api_ports_list(State(state): State<GatewayState>) -> Json<Value> {
     let cache = github_ports::load_release_cache(&state.data_dir);
     let ports: Vec<Value> = PORT_REGISTRY
@@ -2448,11 +2490,134 @@ struct RestoreSnapReq {
     target_dir: Option<String>,
 }
 
+fn normalize_path_for_safety(path: &Path) -> PathBuf {
+    use std::path::Component;
+
+    // On Android/Quest, normalize `/sdcard` and `/storage/self/primary` symlink prefixes
+    // to `/storage/emulated/0` consistently for both target paths and approved roots.
+    let mut candidate = path.to_path_buf();
+    #[cfg(target_os = "android")]
+    {
+        let raw = candidate.to_string_lossy().into_owned();
+        if raw == "/sdcard" || raw == "/storage/self/primary" {
+            candidate = PathBuf::from("/storage/emulated/0");
+        } else if let Some(rest) = raw.strip_prefix("/sdcard/") {
+            candidate = PathBuf::from("/storage/emulated/0").join(rest);
+        } else if let Some(rest) = raw.strip_prefix("/storage/self/primary/") {
+            candidate = PathBuf::from("/storage/emulated/0").join(rest);
+        }
+    }
+
+    // Walk up to the nearest existing ancestor so missing destination save folders never
+    // fail with NotFound during canonicalization. Inspect `Component`s directly so `..`
+    // (`Component::ParentDir`) in a non-existent tail is never silently dropped.
+    let mut existing = candidate;
+    let mut owned_tail: Vec<std::ffi::OsString> = Vec::new();
+    let mut owned_tail_is_parent: Vec<bool> = Vec::new();
+    while !existing.exists() {
+        let Some(last) = existing.components().next_back() else {
+            break;
+        };
+        match last {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                owned_tail.push(std::ffi::OsString::from(".."));
+                owned_tail_is_parent.push(true);
+            }
+            Component::Normal(name) => {
+                owned_tail.push(name.to_os_string());
+                owned_tail_is_parent.push(false);
+            }
+            Component::RootDir | Component::Prefix(_) => break,
+        }
+        if !existing.pop() {
+            break;
+        }
+    }
+
+    let mut base = if existing.exists() {
+        fs::canonicalize(&existing).unwrap_or(existing)
+    } else {
+        existing
+    };
+    for (part, is_parent) in owned_tail
+        .into_iter()
+        .zip(owned_tail_is_parent.into_iter())
+        .rev()
+    {
+        if is_parent {
+            base.pop();
+        } else {
+            base.push(part);
+        }
+    }
+
+    // Lexical cleanup across the entire combined path for any remaining `.` or `..` segments.
+    let mut cleaned = PathBuf::new();
+    for comp in base.components() {
+        match comp {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                cleaned.pop();
+            }
+            other => cleaned.push(other.as_os_str()),
+        }
+    }
+
+    // Strip Windows verbatim `\\?\` prefix consistently on both target and approved roots,
+    // restoring leading `\\` for `\\?\UNC\server\share\...` so it never becomes relative.
+    let s = cleaned.to_string_lossy();
+    let stripped = if let Some(rest) = s.strip_prefix(r"\\?\UNC\") {
+        format!(r"\\{rest}")
+    } else if let Some(rest) = s.strip_prefix(r"\\?\unc\") {
+        format!(r"\\{rest}")
+    } else if let Some(rest) = s.strip_prefix(r"\\?\") {
+        rest.to_string()
+    } else {
+        s.into_owned()
+    };
+
+    // Under Windows, lowercase the ENTIRE normalized path for case-insensitive comparison
+    // against approved and blocked roots.
+    #[cfg(windows)]
+    let normalized = stripped.to_ascii_lowercase();
+    #[cfg(not(windows))]
+    let normalized = stripped;
+
+    PathBuf::from(normalized)
+}
+
+fn approved_restore_roots(state: &GatewayState, vault: &VaultHandle) -> Vec<PathBuf> {
+    let mut roots = gx_core::port_registry::resolve_platform_storage_roots(
+        TargetOs::current_host(),
+        &state.vault_root,
+        state.storage_root_override.as_deref(),
+    );
+    // Exclude active vault root itself from approved restore destinations.
+    let norm_vault = normalize_path_for_safety(&state.vault_root);
+    roots.retain(|r| normalize_path_for_safety(r) != norm_vault);
+
+    // Include explicitly configured user port-folder overrides.
+    if let Ok(overrides) = vault.list_port_folder_overrides() {
+        for (_, custom_dir) in overrides {
+            roots.push(PathBuf::from(custom_dir));
+        }
+    }
+    roots.push(std::env::temp_dir());
+    roots.into_iter().map(|r| normalize_path_for_safety(&r)).collect()
+}
+
 async fn api_saves_restore(
     State(state): State<GatewayState>,
     AxPath(game_id): AxPath<String>,
     Json(req): Json<RestoreSnapReq>,
 ) -> Json<Value> {
+    if let Err(e) = gx_core::save_sync::validate_single_path_component(&game_id, "game_id") {
+        return Json(json!({ "ok": false, "error": e.to_string() }));
+    }
+    if let Err(e) = gx_core::save_sync::validate_single_path_component(&req.snapshot_id, "snapshot_id") {
+        return Json(json!({ "ok": false, "error": e.to_string() }));
+    }
     let target = match req.target_dir {
         Some(dir) if !dir.trim().is_empty() => PathBuf::from(dir.trim()),
         _ => {
@@ -2462,19 +2627,68 @@ async fn api_saves_restore(
             }));
         }
     };
-    let protected_vault_save = state.vault_root.join("saves").join(&game_id);
-    if target == state.vault_root || target == protected_vault_save {
+
+    // Reject any `..` traversal component in `target_dir` outright before normalization.
+    if target
+        .components()
+        .any(|c| matches!(c, std::path::Component::ParentDir))
+    {
         return Json(json!({
             "ok": false,
-            "error": "refusing to restore directly into vault root or vault saves directory"
+            "error": "target_dir must not contain parent-directory traversal (..)"
         }));
     }
+
+    let norm_target = normalize_path_for_safety(&target);
+    let norm_vault = normalize_path_for_safety(&state.vault_root);
+    let norm_vault_games = normalize_path_for_safety(&state.vault_root.join("games"));
+    let norm_vault_ports = normalize_path_for_safety(&state.vault_root.join("ports"));
+    let norm_vault_saves = normalize_path_for_safety(&state.vault_root.join("saves"));
+    let norm_vault_system = normalize_path_for_safety(&state.vault_root.join("system"));
+    let norm_vault_gx = normalize_path_for_safety(&state.vault_root.join(".gx"));
+
+    // Block `vault_root` itself and all protected vault trees (games, ports, saves, system, .gx).
+    // Deliberate user-initiated save deletion remains a separate explicit action.
+    // Allowing explicit non-vault game/port save subdirectories avoids an Android/Quest deadlock
+    // when `vault_root` lives at `/storage/emulated/0/GxMesh`.
+    let blocked_subtrees = [
+        &norm_vault_games,
+        &norm_vault_ports,
+        &norm_vault_saves,
+        &norm_vault_system,
+        &norm_vault_gx,
+    ];
+    if norm_target == norm_vault
+        || blocked_subtrees
+            .iter()
+            .any(|b| norm_target == **b || norm_target.starts_with(*b))
+    {
+        return Json(json!({
+            "ok": false,
+            "error": "refusing to restore into vault root or a protected vault directory (games, ports, saves, system, .gx)"
+        }));
+    }
+
     let vault = state.vault.lock().unwrap();
+    let approved = approved_restore_roots(&state, &vault);
+    // Require `target` to be a strict named subdirectory beneath an approved root
+    // (never `target == approved_root`, so passing `%APPDATA%`, `~/.config`,
+    // `/storage/emulated/0`, or temp root itself is rejected).
+    let is_approved = approved
+        .iter()
+        .any(|root| norm_target != *root && norm_target.starts_with(root));
+    if !is_approved {
+        return Json(json!({
+            "ok": false,
+            "error": "target_dir must be a named subdirectory inside an approved restore root"
+        }));
+    }
+
     match restore_snapshot(
         &vault,
         &game_id,
         &req.snapshot_id,
-        &target,
+        &norm_target,
         &state.device_name,
         DEFAULT_SNAPSHOT_KEEP,
     ) {
@@ -3299,6 +3513,11 @@ async fn api_gdrive_quota(State(state): State<GatewayState>) -> Json<Value> {
 }
 
 async fn api_gdrive_layout(State(state): State<GatewayState>) -> Json<Value> {
+    let canonical_root = DeviceConfig::load_from_file(&state.data_dir.join("device_config.json"))
+        .ok()
+        .map(|c| c.drive_canonical_root.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| gdrive::DRIVE_CANONICAL_ROOT_PATH.to_string());
     let oauth = gdrive::load_oauth_state(&state.data_dir);
     match gdrive::ensure_access_token(&state.http_client, &state.data_dir).await {
         Ok(token) => match gdrive::resolve_canonical_archive_root(
@@ -3314,7 +3533,7 @@ async fn api_gdrive_layout(State(state): State<GatewayState>) -> Json<Value> {
                 "active_root_id": resolved.folder_id,
                 "active_root_path": resolved.path_label,
                 "is_legacy_fallback": resolved.is_legacy_fallback,
-                "canonical_root": gdrive::DRIVE_CANONICAL_ROOT_PATH,
+                "canonical_root": canonical_root,
                 "ignored_dev_path": gdrive::DRIVE_IGNORED_DEV_PATH,
             })),
             Ok(None) => Json(json!({
@@ -3324,7 +3543,7 @@ async fn api_gdrive_layout(State(state): State<GatewayState>) -> Json<Value> {
                 "active_root_path": null,
                 "is_legacy_fallback": false,
                 "needs_init": true,
-                "canonical_root": gdrive::DRIVE_CANONICAL_ROOT_PATH,
+                "canonical_root": canonical_root,
                 "ignored_dev_path": gdrive::DRIVE_IGNORED_DEV_PATH,
             })),
             Err(e) => Json(json!({ "ok": false, "connected": true, "error": e.to_string() })),
@@ -3332,7 +3551,7 @@ async fn api_gdrive_layout(State(state): State<GatewayState>) -> Json<Value> {
         Err(_) => Json(json!({
             "ok": true,
             "connected": false,
-            "canonical_root": gdrive::DRIVE_CANONICAL_ROOT_PATH,
+            "canonical_root": canonical_root,
             "legacy_fallback": gdrive::DRIVE_LEGACY_ROOT_PATH,
             "ignored_dev_path": gdrive::DRIVE_IGNORED_DEV_PATH,
         })),

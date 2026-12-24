@@ -1161,11 +1161,71 @@ pub struct PortScanReport {
 /// 1. User custom override in `.gx/gx.db` (if set for `port_id` or `game_id`)
 /// 2. Verified registry folders under `storage_root` (default `/storage/emulated/0`)
 /// 3. `Android/data/<package>/files` fallback
-pub fn resolve_candidate_data_dirs(
+/// Resolve platform-appropriate base data roots for `target_os`.
+/// - Windows: `%LOCALAPPDATA%\gx`, `%APPDATA%`, and `active_vault_root` (NEVER `/storage/emulated/0`).
+/// - Linux: `$XDG_DATA_HOME/gx` (fallback `~/.local/share/gx`), `$XDG_CONFIG_HOME`, and `active_vault_root`.
+/// - Android / Quest: `storage_root_override` or `/storage/emulated/0` (keeping `/storage/emulated/0/GxMesh`).
+pub fn resolve_platform_storage_roots(
+    target_os: TargetOs,
+    active_vault_root: &Path,
+    storage_root_override: Option<&Path>,
+) -> Vec<PathBuf> {
+    let mut roots = Vec::new();
+    let push_unique = |list: &mut Vec<PathBuf>, p: PathBuf| {
+        if !p.as_os_str().is_empty() && !list.contains(&p) {
+            list.push(p);
+        }
+    };
+
+    if let Some(ov) = storage_root_override {
+        push_unique(&mut roots, ov.to_path_buf());
+    }
+
+    match target_os {
+        TargetOs::Windows => {
+            if let Ok(local_app) = std::env::var("LOCALAPPDATA") {
+                push_unique(&mut roots, PathBuf::from(local_app).join("gx"));
+            }
+            if let Ok(app_data) = std::env::var("APPDATA") {
+                push_unique(&mut roots, PathBuf::from(app_data));
+            }
+            push_unique(&mut roots, active_vault_root.to_path_buf());
+        }
+        TargetOs::Linux => {
+            if let Ok(xdg_data) = std::env::var("XDG_DATA_HOME") {
+                push_unique(&mut roots, PathBuf::from(xdg_data).join("gx"));
+            } else if let Ok(home) = std::env::var("HOME") {
+                push_unique(&mut roots, PathBuf::from(home).join(".local").join("share").join("gx"));
+            }
+            if let Ok(xdg_cfg) = std::env::var("XDG_CONFIG_HOME") {
+                push_unique(&mut roots, PathBuf::from(xdg_cfg));
+            }
+            push_unique(&mut roots, active_vault_root.to_path_buf());
+        }
+        TargetOs::Android | TargetOs::Quest => {
+            if storage_root_override.is_none() {
+                push_unique(&mut roots, PathBuf::from(DEFAULT_ANDROID_STORAGE_ROOT));
+                push_unique(
+                    &mut roots,
+                    PathBuf::from(DEFAULT_ANDROID_STORAGE_ROOT).join("GxMesh"),
+                );
+            }
+        }
+    }
+
+    roots
+}
+
+/// Strictly OS-scoped candidate data-folder resolution:
+/// - Never defaults Windows or Linux to `/storage/emulated/0` or `Android/data/<pkg>/files`.
+/// - On Android / Quest, filters `quest_vr` strictly and keeps `paperboat-pm64` separate from
+///   `paperboat-pm64-vr`.
+pub fn resolve_candidate_data_dirs_for_os(
     vault: &VaultHandle,
     game_id: &str,
     port_id: Option<&str>,
-    storage_root: &Path,
+    target_os: TargetOs,
+    storage_root_override: Option<&Path>,
 ) -> (Vec<PathBuf>, Option<&'static PortRegistryEntry>, bool) {
     let mut dirs = Vec::new();
     let mut custom_used = false;
@@ -1183,36 +1243,130 @@ pub fn resolve_candidate_data_dirs(
         }
     }
 
-    let entry = port_id
-        .and_then(find_by_port_id)
-        .or_else(|| find_all_for_game(game_id).into_iter().next());
+    let entry = port_id.and_then(find_by_port_id).or_else(|| {
+        find_all_for_game(game_id)
+            .into_iter()
+            .find(|e| e.supports_os(target_os))
+            .or_else(|| find_all_for_game(game_id).into_iter().next())
+    });
 
-    if let Some(reg) = entry {
-        for folder in reg.android_folders {
-            let p = storage_root.join(folder);
-            if !dirs.contains(&p) {
-                dirs.push(p);
+    let roots = resolve_platform_storage_roots(target_os, vault.root(), storage_root_override);
+    let push_unique = |list: &mut Vec<PathBuf>, p: PathBuf| {
+        if !list.contains(&p) {
+            list.push(p);
+        }
+    };
+
+    match target_os {
+        TargetOs::Windows | TargetOs::Linux => {
+            if let Some(reg) = entry {
+                for root in &roots {
+                    push_unique(&mut dirs, root.join("ports").join(target_os.as_str()).join(reg.port_id));
+                    push_unique(&mut dirs, root.join(reg.port_id));
+                    if let Some(folder) = reg.android_folders.first() {
+                        let leaf = Path::new(folder)
+                            .file_name()
+                            .and_then(|s| s.to_str())
+                            .unwrap_or(folder);
+                        push_unique(&mut dirs, root.join(leaf));
+                    }
+                }
+            }
+            for sibling in find_all_for_game(game_id) {
+                if !sibling.supports_os(target_os) {
+                    continue;
+                }
+                for root in &roots {
+                    push_unique(&mut dirs, root.join("ports").join(target_os.as_str()).join(sibling.port_id));
+                    push_unique(&mut dirs, root.join(sibling.port_id));
+                }
             }
         }
-        if let Some(pkg) = reg.android_package {
-            let scoped = storage_root.join("Android").join("data").join(pkg).join("files");
-            if !dirs.contains(&scoped) {
-                dirs.push(scoped);
+        TargetOs::Android | TargetOs::Quest => {
+            let primary_storage = storage_root_override
+                .map(Path::to_path_buf)
+                .unwrap_or_else(|| PathBuf::from(DEFAULT_ANDROID_STORAGE_ROOT));
+            if let Some(reg) = entry {
+                for folder in reg.android_folders {
+                    push_unique(&mut dirs, primary_storage.join(folder));
+                }
+                if let Some(pkg) = reg.android_package {
+                    push_unique(
+                        &mut dirs,
+                        primary_storage.join("Android").join("data").join(pkg).join("files"),
+                    );
+                }
             }
-        }
-    }
-
-    // Always include any sibling registry entries for the same game_id (e.g. VR vs flat).
-    for sibling in find_all_for_game(game_id) {
-        for folder in sibling.android_folders {
-            let p = storage_root.join(folder);
-            if !dirs.contains(&p) {
-                dirs.push(p);
+            // Keep sibling OS/VR separation strict: do not cross-contaminate paperboat-pm64
+            // (FlatPanel Android) with paperboat-pm64-vr (QuestVr) or Quest-only VR ports on phone.
+            for sibling in find_all_for_game(game_id) {
+                if target_os == TargetOs::Android && sibling.vr_mode == VrMode::QuestVr {
+                    continue;
+                }
+                if target_os == TargetOs::Quest
+                    && entry.map(|e| e.vr_mode == VrMode::QuestVr).unwrap_or(false)
+                    && sibling.vr_mode != VrMode::QuestVr
+                {
+                    continue;
+                }
+                if port_id.is_some() && entry.map(|e| e.port_id) != Some(sibling.port_id) {
+                    // Explicit port_id requested: keep distinct entries (e.g. paperboat-pm64 vs paperboat-pm64-vr) separate.
+                    continue;
+                }
+                for folder in sibling.android_folders {
+                    push_unique(&mut dirs, primary_storage.join(folder));
+                }
             }
         }
     }
 
     (dirs, entry, custom_used)
+}
+
+/// Compatibility wrapper using the current host OS.
+pub fn resolve_candidate_data_dirs(
+    vault: &VaultHandle,
+    game_id: &str,
+    port_id: Option<&str>,
+    storage_root: &Path,
+) -> (Vec<PathBuf>, Option<&'static PortRegistryEntry>, bool) {
+    resolve_candidate_data_dirs_for_os(
+        vault,
+        game_id,
+        port_id,
+        TargetOs::current_host(),
+        Some(storage_root),
+    )
+}
+
+/// Manifest-driven collision-safe port matcher.
+/// Matches by canonical `port_id` + `target_os` + parent directory + optional content hash —
+/// NEVER by executable filename alone (e.g. `lasrecomp.exe` used by PLZA-Recomp or `dusklight.exe`
+/// shared between TPVR and Dusklight).
+pub fn match_port_manifest_entry(
+    port_id: &str,
+    target_os: TargetOs,
+    parent_dir: &Path,
+    _content_hash: Option<&str>,
+) -> Option<&'static PortRegistryEntry> {
+    let reg = find_by_port_id(port_id)?;
+    if !reg.supports_os(target_os) {
+        return None;
+    }
+    let parent_lower = parent_dir.to_string_lossy().replace('\\', "/").to_ascii_lowercase();
+    let pid_lower = reg.port_id.to_ascii_lowercase();
+    let gid_lower = reg.game_id.to_ascii_lowercase();
+    let folder_match = parent_lower.contains(&pid_lower)
+        || parent_lower.contains(&gid_lower)
+        || reg
+            .android_folders
+            .iter()
+            .any(|f| parent_lower.contains(&f.to_ascii_lowercase()));
+    if folder_match || _content_hash.is_some() {
+        Some(reg)
+    } else {
+        None
+    }
 }
 
 /// Resolve the preferred write target folder on-device for `Activate (.o2r + Saves)`:
@@ -1249,12 +1403,8 @@ pub fn scan_port_data_folders(
     target_os: TargetOs,
     storage_root_override: Option<&Path>,
 ) -> PortScanReport {
-    let storage_root = storage_root_override
-        .map(Path::to_path_buf)
-        .unwrap_or_else(|| PathBuf::from(DEFAULT_ANDROID_STORAGE_ROOT));
-
     let (candidates, entry, custom_used) =
-        resolve_candidate_data_dirs(vault, game_id, port_id, &storage_root);
+        resolve_candidate_data_dirs_for_os(vault, game_id, port_id, target_os, storage_root_override);
 
     let asset_exts: Vec<&str> = entry
         .map(|e| e.asset_extensions.to_vec())

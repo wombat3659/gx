@@ -1123,7 +1123,11 @@ export function GameDetailDrawer({
                       On-Device Saves &amp; Extracted Assets
                     </h3>
                     <p className="mt-0.5 text-xs text-slate-300">
-                      Finds your port folder (<code>/2S2H/</code>, <code>/SOH/</code>, etc.) and backs up your saves and <code>.o2r</code>/<code>.otr</code> files ready to restore on any device.
+                      {targetOs === 'windows'
+                        ? 'Finds your Windows port folder (under %LOCALAPPDATA%\\gx or %APPDATA%) and backs up your saves and .o2r/.otr files.'
+                        : targetOs === 'linux'
+                          ? 'Finds your Linux port folder (under ~/.local/share/gx or $XDG_CONFIG_HOME) and backs up your saves and .o2r/.otr files.'
+                          : 'Finds your port folder (/2S2H/, /SOH/, etc.) and backs up your saves and .o2r/.otr files ready to restore on any device.'}
                     </p>
                   </div>
                   <button
@@ -1192,7 +1196,13 @@ export function GameDetailDrawer({
                     type="text"
                     value={customFolderInput}
                     onChange={(e) => setCustomFolderInput(e.target.value)}
-                    placeholder="Custom port folder (e.g. /storage/emulated/0/2S2H)"
+                    placeholder={
+                      targetOs === 'windows'
+                        ? 'Custom port folder (e.g. %LOCALAPPDATA%\\gx\\2S2H)'
+                        : targetOs === 'linux'
+                          ? 'Custom port folder (e.g. ~/.local/share/gx/2S2H)'
+                          : 'Custom port folder (e.g. /storage/emulated/0/2S2H)'
+                    }
                     aria-label="Custom port data folder override"
                     className="flex-1 min-w-[200px] rounded-xl border border-white/12 bg-[#060a12] px-3 py-2 font-mono text-xs text-white outline-none focus:border-[var(--gx-accent)]"
                   />

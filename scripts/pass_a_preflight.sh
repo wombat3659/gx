@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
-# Step A0 — Mandatory Pre-Flight Probe for gx v0.9.5 Section 1 (Pass A)
+# Step A0 — Mandatory Pre-Flight Probe for gx (dynamic version from Cargo.toml)
 set -euo pipefail
+
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+VERSION="$(awk -F'"' '/^version = / {print $2; exit}' "$ROOT_DIR/Cargo.toml")"
 
 echo "=== [A0] Verifying required host tools ==="
 for cmd in rustc cargo python3; do
@@ -12,8 +15,8 @@ cargo --version
 echo "=== [A0] Verifying 5 build targets in Build Matrix ==="
 echo "1) x86_64-pc-windows-gnu     -> gx.exe"
 echo "2) x86_64-unknown-linux-gnu  -> gx-linux-x86_64"
-echo "3) aarch64-linux-android     -> GxMesh-v0.9.5.apk (Gradle phone flavor)"
-echo "4) aarch64-linux-android     -> GxQuest-v0.9.5.apk (Gradle quest flavor)"
+echo "3) aarch64-linux-android     -> GxMesh-v${VERSION}.apk (Gradle phone flavor)"
+echo "4) aarch64-linux-android     -> GxQuest-v${VERSION}.apk (Gradle quest flavor)"
 echo "5) aarch64-linux-android     -> gx-android-aarch64 (Termux CLI)"
 
 echo "=== [A0] Running secret & personal-path audit ==="

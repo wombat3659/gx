@@ -1,4 +1,4 @@
-# gx (v0.9.5)
+# gx (v0.9.8)
 
 **gx** is a self-formatting game and native port catalog, backup, and deployment app for **Android (`GxMesh`)**, **Meta Quest 3S (`GxQuest`)**, **Linux / Chromebook**, **Windows**, and **Termux ARM64**.
 
@@ -15,11 +15,11 @@ It helps you organize your own game files, pair them with native community ports
 
 | Target | Triple | Output |
 | :--- | :--- | :--- |
-| Windows Desktop | `x86_64-pc-windows-gnu` | `dist/v0.9.5/gx.exe` |
-| Linux / Chromebook | `x86_64-unknown-linux-gnu` | `dist/v0.9.5/gx-linux-x86_64` |
-| Android Phone APK | `aarch64-linux-android` | `dist/v0.9.5/GxMesh-v0.9.5.apk` |
-| Meta Quest 3S APK | `aarch64-linux-android` | `dist/v0.9.5/GxQuest-v0.9.5.apk` |
-| Termux / Android CLI | `aarch64-linux-android` | `dist/v0.9.5/gx-android-aarch64` |
+| Windows Desktop | `x86_64-pc-windows-gnu` | `dist/v0.9.8/gx.exe` |
+| Linux / Chromebook | `x86_64-unknown-linux-gnu` | `dist/v0.9.8/gx-linux-x86_64` |
+| Android Phone APK | `aarch64-linux-android` | `dist/v0.9.8/GxMesh-v0.9.8.apk` |
+| Meta Quest 3S APK | `aarch64-linux-android` | `dist/v0.9.8/GxQuest-v0.9.8.apk` |
+| Termux / Android CLI | `aarch64-linux-android` | `dist/v0.9.8/gx-android-aarch64` |
 
 ## Quick Checks & Build
 

@@ -47,7 +47,7 @@ import java.util.Locale;
  * OAuth/GitHub URLs safely to Chrome Custom Tabs, and supports native file pickers.
  */
 public class MainActivity extends Activity {
-    public static final String APP_VERSION = "0.9.7";
+    public static final String APP_VERSION = "0.9.8";
     private static final int FILE_CHOOSER_REQUEST_CODE = 8781;
     private final java.util.concurrent.ScheduledExecutorService healthExecutor = java.util.concurrent.Executors.newSingleThreadScheduledExecutor();
     private volatile boolean healthPollRunning = false;
@@ -855,7 +855,7 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public void startVirtualLan(String localIp) {
-            // Standalone v0.9.7 operates directly over local Wi-Fi & Google Drive without a VPN service.
+            // Standalone v0.9.8 operates directly over local Wi-Fi & Google Drive without a VPN service.
         }
 
         @JavascriptInterface

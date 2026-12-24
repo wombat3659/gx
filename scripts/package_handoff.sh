@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Packages a clean, zero-secret source snapshot of gx v0.9.5 for Google Drive handoff
+# Packages a clean, zero-secret source snapshot of gx (dynamic version from Cargo.toml) for Google Drive handoff
 # (excludes target/, dist/, .git/objects bloat, keystores, and temporary files).
 set -euo pipefail
 

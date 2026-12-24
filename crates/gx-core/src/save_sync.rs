@@ -37,6 +37,8 @@ pub const DEFAULT_SNAPSHOT_KEEP: usize = 5;
 pub enum SaveSyncError {
     #[error("no saves or .o2r/.otr assets found in scanned folders: {0}")]
     NothingToBackup(String),
+    #[error("invalid path component or unsafe save path: {0}")]
+    InvalidPath(String),
     #[error("snapshot not found: {0}")]
     SnapshotNotFound(String),
     #[error("conflict not found: {0}")]
@@ -223,6 +225,38 @@ fn empty_dir_hash() -> String {
 /// Create an immutable `.tar.zst` snapshot inside `saves/<game_id>/.snapshots/` and prune
 /// oldest snapshots beyond `max_keep` (default 5), never pruning any snapshot ID referenced
 /// in `protected_ids`.
+/// Validate that an identifier (`game_id` or `snapshot_id`) is a strict single path component
+/// with no path separators (`/`, `\`), parent traversal (`..`), current-dir (`.`), null bytes,
+/// or Windows drive-letter prefixes (`C:`).
+pub fn validate_single_path_component(value: &str, label: &str) -> Result<(), SaveSyncError> {
+    let trimmed = value.trim();
+    if trimmed.is_empty() {
+        return Err(SaveSyncError::InvalidPath(format!("{label} must not be empty")));
+    }
+    if trimmed == "." || trimmed == ".." {
+        return Err(SaveSyncError::InvalidPath(format!(
+            "{label} must not be '.' or '..': {trimmed}"
+        )));
+    }
+    if trimmed.contains('/') || trimmed.contains('\\') || trimmed.contains('\0') {
+        return Err(SaveSyncError::InvalidPath(format!(
+            "{label} must be a single path component without separators or null bytes"
+        )));
+    }
+    let bytes = trimmed.as_bytes();
+    if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
+        return Err(SaveSyncError::InvalidPath(format!(
+            "{label} must not contain a drive prefix: {trimmed}"
+        )));
+    }
+    if trimmed.contains("..") {
+        return Err(SaveSyncError::InvalidPath(format!(
+            "{label} must not contain parent traversal '..': {trimmed}"
+        )));
+    }
+    Ok(())
+}
+
 pub fn create_rolling_snapshot(
     vault_root: &Path,
     game_id: &str,
@@ -231,6 +265,7 @@ pub fn create_rolling_snapshot(
     max_keep: usize,
     protected_ids: &BTreeSet<String>,
 ) -> Result<SnapshotRecord, SaveSyncError> {
+    validate_single_path_component(game_id, "game_id")?;
     let content_hash = compute_dir_content_blake3(source_dir)?;
     let short_hash = &content_hash[..8];
     let now = Utc::now();
@@ -341,6 +376,7 @@ fn prune_snapshots(
 
 /// List available `.tar.zst` rolling snapshots for `game_id` (newest first).
 pub fn list_snapshots(vault_root: &Path, game_id: &str) -> Result<Vec<SnapshotRecord>, SaveSyncError> {
+    validate_single_path_component(game_id, "game_id")?;
     let snap_dir = vault_root.join(DIR_SAVES).join(game_id).join(".snapshots");
     if !snap_dir.exists() {
         return Ok(Vec::new());
@@ -379,6 +415,8 @@ pub fn restore_snapshot(
     device_id: &str,
     max_keep: usize,
 ) -> Result<SnapshotRecord, SaveSyncError> {
+    validate_single_path_component(game_id, "game_id")?;
+    validate_single_path_component(snapshot_id, "snapshot_id")?;
     let snap_dir = vault.root().join(DIR_SAVES).join(game_id).join(".snapshots");
     let fname = if snapshot_id.ends_with(".tar.zst") {
         snapshot_id.to_string()
@@ -1046,6 +1084,11 @@ pub fn delete_all_traces(
                 matched_port_ids.insert(pid.clone());
             }
             for rel in &receipt.installed_rel_paths {
+                let rel_norm = rel.replace('\\', "/");
+                if rel_norm == DIR_SAVES || rel_norm.starts_with("saves/") {
+                    // Evicting a game or port payload must preserve saves/<game_id>/ intact.
+                    continue;
+                }
                 let abs = vault.root().join(rel);
                 if abs.exists() {
                     freed_bytes = freed_bytes.saturating_add(remove_path_counting(&abs)?);
@@ -1492,5 +1535,19 @@ mod tests {
         assert_ne!(fs::read(local.join("slot1.sav")).unwrap(), b"quest-boss-progress");
 
         let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn rejects_traversal_in_game_id_and_snapshot_id() {
+        assert!(validate_single_path_component("zelda-ww", "game_id").is_ok());
+        assert!(validate_single_path_component("20261223T010203Z_phone_deadbeef", "snapshot_id").is_ok());
+        assert!(validate_single_path_component("", "game_id").is_err());
+        assert!(validate_single_path_component(".", "game_id").is_err());
+        assert!(validate_single_path_component("..", "game_id").is_err());
+        assert!(validate_single_path_component("../zelda-ww", "game_id").is_err());
+        assert!(validate_single_path_component("a/b", "snapshot_id").is_err());
+        assert!(validate_single_path_component("a\\b", "snapshot_id").is_err());
+        assert!(validate_single_path_component("C:save", "game_id").is_err());
+        assert!(validate_single_path_component("bad\0id", "snapshot_id").is_err());
     }
 }

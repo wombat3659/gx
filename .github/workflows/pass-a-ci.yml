@@ -1,9 +1,9 @@
-name: gx v0.9.7 — 5-Target Build Matrix
+name: gx v0.9.8 — 5-Target Build Matrix
 
 on:
   push:
     branches: [main]
-    tags: ["v0.9.7*"]
+    tags: ["v0.9.8*"]
   pull_request:
   workflow_dispatch:
 
@@ -68,7 +68,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-linux-android
-      - uses: android-actions/setup-android@v4
+      - uses: android-actions/setup-android@v3
       - name: Install cargo-ndk
         run: cargo install cargo-ndk --locked
       - name: Build Android ARM64 binary (static nod-engine)

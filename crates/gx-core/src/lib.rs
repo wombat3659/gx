@@ -1,4 +1,4 @@
-//! `gx-core` — Standalone, deterministic core library for `gx` v0.9.7.
+//! `gx-core` — Standalone, deterministic core library for `gx` v0.9.8.
 //!
 //! Global architectural invariants:
 //! * Zero mandatory AI dependency: core vault, queue, conversion, layout, dedup,
@@ -26,15 +26,40 @@ pub const DEFAULT_QUEST_ADB: &str = "10.77.0.2:5555";
 pub const CANONICAL_ANDROID_ROOT: &str = "/storage/emulated/0/GxMesh/";
 pub const WAKELOCK_TAG: &str = "gxmesh:anchor_wakelock";
 
-/// Read real available physical RAM in bytes from `/proc/meminfo` (`MemAvailable:`),
-/// excluding swap and virtual RAM Plus. Returns `None` on non-Linux hosts or if unreadable.
+/// Read real available physical RAM in bytes:
+/// - Linux / Android: `/proc/meminfo` (`MemAvailable:`), excluding swap and virtual RAM Plus.
+/// - Windows: `GlobalMemoryStatusEx` (`ullAvailPhys`).
+/// Returns `None` on unsupported platforms or if unreadable.
 pub fn read_available_ram_bytes() -> Option<u64> {
-    let meminfo = std::fs::read_to_string("/proc/meminfo").ok()?;
-    for line in meminfo.lines() {
-        if let Some(rest) = line.strip_prefix("MemAvailable:") {
-            let kb: u64 = rest.split_whitespace().next()?.parse().ok()?;
-            return kb.checked_mul(1024);
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    {
+        let meminfo = std::fs::read_to_string("/proc/meminfo").ok()?;
+        for line in meminfo.lines() {
+            if let Some(rest) = line.strip_prefix("MemAvailable:") {
+                let kb: u64 = rest.split_whitespace().next()?.parse().ok()?;
+                return kb.checked_mul(1024);
+            }
+        }
+        None
+    }
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::System::SystemInformation::{
+            GlobalMemoryStatusEx, MEMORYSTATUSEX,
+        };
+        let mut status: MEMORYSTATUSEX = unsafe { std::mem::zeroed() };
+        status.dwLength = std::mem::size_of::<MEMORYSTATUSEX>() as u32;
+        // SAFETY: `status` is zero-initialized with `dwLength` set to `size_of::<MEMORYSTATUSEX>()`
+        // and valid for writes for the duration of the synchronous Win32 call.
+        let ok = unsafe { GlobalMemoryStatusEx(&mut status) };
+        if ok != 0 && status.ullAvailPhys > 0 {
+            Some(status.ullAvailPhys)
+        } else {
+            None
         }
     }
-    None
+    #[cfg(not(any(windows, target_os = "linux", target_os = "android")))]
+    {
+        None
+    }
 }

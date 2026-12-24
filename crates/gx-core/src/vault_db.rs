@@ -101,6 +101,12 @@ pub struct DeviceConfig {
     pub ai_endpoint: Option<String>,
     pub ai_model: Option<String>,
     pub save_snapshot_keep: usize,
+    #[serde(default = "default_drive_canonical_root")]
+    pub drive_canonical_root: String,
+}
+
+fn default_drive_canonical_root() -> String {
+    crate::mandates::GDRIVE_CANONICAL_ROOT.to_string()
 }
 
 impl DeviceConfig {
@@ -118,6 +124,7 @@ impl DeviceConfig {
             ai_endpoint: None,
             ai_model: None,
             save_snapshot_keep: 5,
+            drive_canonical_root: default_drive_canonical_root(),
         }
     }
 
@@ -641,6 +648,16 @@ impl VaultHandle {
         Ok(row)
     }
 
+    pub fn list_port_folder_overrides(&self) -> Result<Vec<(String, String)>, VaultDbError> {
+        let mut stmt = self.conn.prepare(
+            "SELECT port_or_game_id, custom_data_dir FROM port_folder_overrides ORDER BY port_or_game_id ASC",
+        )?;
+        let rows = stmt
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(rows)
+    }
+
     /// Run `PRAGMA integrity_check` on this database.
     pub fn check_integrity(&self) -> Result<String, VaultDbError> {
         let res: String = self
@@ -989,5 +1006,25 @@ mod tests {
         assert_eq!(reopened.list_install_receipts().unwrap().len(), 1);
 
         let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn device_config_deserializes_pre_v098_without_drive_canonical_root() {
+        let legacy_json = r#"{
+            "device_id": "dev-legacy",
+            "device_name": "legacy-phone",
+            "device_os": "android",
+            "active_vault_root": "/storage/emulated/0/GxMesh",
+            "preferred_disc_format": "rvz",
+            "default_source": "local_vault",
+            "wireless_adb_host": null,
+            "ai_mode": "disabled",
+            "ai_endpoint": null,
+            "ai_model": null,
+            "save_snapshot_keep": 5
+        }"#;
+        let cfg: DeviceConfig = serde_json::from_str(legacy_json)
+            .expect("pre-v0.9.8 DeviceConfig must deserialize cleanly");
+        assert_eq!(cfg.drive_canonical_root, crate::mandates::GDRIVE_CANONICAL_ROOT);
     }
 }
